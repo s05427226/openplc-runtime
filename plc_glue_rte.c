@@ -37,20 +37,9 @@ const __attribute__ ((section(".plc_rte_sec"))) plc_rte_abi_t plc_glue_rte =
     //Other unused rigth now
 };
 
-extern uint32_t _stack;
-extern uint32_t _app_start;
-extern uint32_t _app_end;
 
 static bool plc_check_code(uint32_t * addr)
 {
-    if (addr < &_app_start)
-    {
-        return false;
-    }
-    if (addr > &_app_end)
-    {
-        return false;
-    }
     return true;
 }
 
@@ -68,11 +57,7 @@ bool plc_app_is_valid(void)
     bool is_correct = false;
 
     //Check stack
-    ///TODO: Add stack section to app!
-    if (PLC_APP->sstart != &_stack)
-    {
-        return false;
-    }
+
     //Check that header was written
     if (PLC_APP->log_cnt_reset == (void (*)(void))0xffffffff)
     {
@@ -95,11 +80,6 @@ bool plc_app_is_valid(void)
         }
     }
 
-    //Check bss section
-    if (PLC_APP->bss_end >= &_stack)
-    {
-        return false;
-    }
     //Check data section
     if (PLC_APP->data_end > PLC_APP->bss_end)
     {

@@ -48,7 +48,7 @@ const char plc_hw_err_msg[] = "PLC hardware is damaged!!!";
 #define PLC_RESET_HOOK() do{}while(0)
 #endif
 
-int plc_main()
+int main()
 {
     PLC_DISABLE_INTERRUPTS();
 
@@ -137,6 +137,6 @@ int plc_main()
             plc_iom_set();
         }
 
-        rt_thread_delay(rt_tick_from_millisecond(3));
+        usleep(3000);
     }
 }

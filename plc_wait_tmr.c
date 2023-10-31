@@ -5,15 +5,22 @@
  * see License.txt for details.
  */
 
-#include <rtthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <signal.h>
+#include <sys/time.h>
 
 #include <plc_config.h>
 #include <plc_iom.h>
 #include <plc_rtc.h>
 #include <plc_wait_tmr.h>
 
+
+#define CLOCKID CLOCK_REALTIME
+
 volatile uint32_t plc_sys_timer = 0;
-volatile uint32_t plc_wait_cnt  = 0;
+volatile uint32_t plc_wait_cnt = 0;
 
 void PLC_WAIT_TMR_ISR(void *args)
 {
@@ -25,12 +32,5 @@ void PLC_WAIT_TMR_ISR(void *args)
 
 void plc_wait_tmr_init(void)
 {
-    rt_timer_t timer = rt_timer_create("timer1",
-                                        PLC_WAIT_TMR_ISR,
-                                        RT_NULL,
-                                        rt_tick_from_millisecond(1),
-                                        RT_TIMER_FLAG_PERIODIC | RT_TIMER_FLAG_SOFT_TIMER);
-    if(timer)
-        rt_timer_start(timer);
-}
 
+}

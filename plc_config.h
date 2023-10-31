@@ -4,10 +4,6 @@
 
 #ifndef _PLC_CONFIG_H_
 #define _PLC_CONFIG_H_
-/*
-*  NUC-243 configuration!
-*/
-#include <rtthread.h>
 
 #define PLC_DISABLE_INTERRUPTS()  //TODO:
 #define PLC_ENABLE_INTERRUPTS()   //TODO:
