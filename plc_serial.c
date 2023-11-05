@@ -15,6 +15,10 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
+
+#define USE_DBG_SOCKET
+
+#ifndef USE_DBG_SOCKET
 #include <termios.h>
 
 /*****************************************************************************/
@@ -77,3 +81,46 @@ int dbg_serial_read(unsigned char *d, unsigned short n)
     PLC_ENABLE_INTERRUPTS();
     return res; /*Return number of bytes red.*/
 }
+
+#else
+
+/*****************************************************************************/
+/* Platform specific includes */
+static int g_fd = -1;
+
+/*****************************************************************************/
+/* YAPLC includes */
+#include <plc_config.h>
+#include <plc_dbg.h>      /*See this file for dbg_fifo API.*/
+
+
+/*****************************************************************************/
+/* This function is used to setup the debug serial port at the device reset. */
+void dbg_serial_init(void)
+{
+    
+}
+
+/*---------------------------------------------------------------------------*/
+/* This function is used to write data to usart_tx_buf. */
+int dbg_serial_write(unsigned char *d, unsigned short n)
+{
+    int res = 0;
+    PLC_DISABLE_INTERRUPTS();
+
+    PLC_ENABLE_INTERRUPTS();
+    return res; /*Return number of bytes written.*/
+}
+
+/* This function is used to read data from usart_rx_buf. */
+int dbg_serial_read(unsigned char *d, unsigned short n)
+{
+    int res = 0;
+    PLC_DISABLE_INTERRUPTS();
+
+    PLC_ENABLE_INTERRUPTS();
+    return res; /*Return number of bytes red.*/
+}
+
+
+#endif

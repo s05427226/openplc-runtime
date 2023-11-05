@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<CodeBlocks_project_file>
+	<FileVersion major="1" minor="6" />
+	<Project>
+		<Option title="rte" />
+		<Option pch_mode="2" />
+		<Option compiler="mingw32-gcc" />
+		<Build>
+			<Target title="Debug">
+				<Option output="bin/Debug/rte" prefix_auto="1" extension_auto="1" />
+				<Option object_output="obj/Debug/" />
+				<Option type="1" />
+				<Option compiler="mingw32-gcc" />
+				<Compiler>
+					<Add option="-g" />
+				</Compiler>
+			</Target>
+			<Target title="Release">
+				<Option output="bin/Release/rte" prefix_auto="1" extension_auto="1" />
+				<Option object_output="obj/Release/" />
+				<Option type="1" />
+				<Option compiler="mingw32-gcc" />
+				<Compiler>
+					<Add option="-O2" />
+				</Compiler>
+				<Linker>
+					<Add option="-s" />
+				</Linker>
+			</Target>
+		</Build>
+		<Compiler>
+			<Add option="-Wall" />
+		</Compiler>
+		<Unit filename="dbnc_flt.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="dbnc_flt.h" />
+		<Unit filename="noise_flt.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="noise_flt.h" />
+		<Unit filename="plc_abi.h" />
+		<Unit filename="plc_app_default.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_app_default.h" />
+		<Unit filename="plc_backup.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_backup.h" />
+		<Unit filename="plc_config.h" />
+		<Unit filename="plc_dbg.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_dbg.h" />
+		<Unit filename="plc_diag.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_diag.h" />
+		<Unit filename="plc_glue_dbg.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_glue_dbg.h" />
+		<Unit filename="plc_glue_rte.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_hw.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_hw.h" />
+		<Unit filename="plc_iom.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_iom.h" />
+		<Unit filename="plc_iom_reg.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_main.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_rtc.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_rtc.h" />
+		<Unit filename="plc_serial.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_tick.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_tick.h" />
+		<Unit filename="plc_wait_tmr.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="plc_wait_tmr.h" />
+		<Extensions>
+			<code_completion />
+			<envvars />
+			<debugger />
+		</Extensions>
+	</Project>
+</CodeBlocks_project_file>

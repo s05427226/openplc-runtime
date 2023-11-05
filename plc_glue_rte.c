@@ -54,8 +54,7 @@ static bool plc_check_code(uint32_t * addr)
 bool plc_app_is_valid(void)
 {
     uint8_t i;
-    bool is_correct = false;
-
+    bool is_correct = true;
     //Check stack
 
     //Check that header was written
@@ -63,8 +62,9 @@ bool plc_app_is_valid(void)
     {
         return false;
     }
+
     //Check that app was written
-    for (i=0; i<32; i++)
+    /*for (i=0; i<32; i++)
     {
         uint8_t tmp;
         tmp = PLC_APP->check_id[i];
@@ -78,7 +78,7 @@ bool plc_app_is_valid(void)
         {
             is_correct = true;
         }
-    }
+    }*/
 
     //Check data section
     if (PLC_APP->data_end > PLC_APP->bss_end)
@@ -111,19 +111,19 @@ bool plc_app_is_valid(void)
         return false;
     }
     //HW ID
-    if (PLC_APP->hw_id != PLC_HW_ID)
-    {
-        return false;
-    }
-    //Check RTE version compatibility
-    if (PLC_APP->rte_ver_major != PLC_RTE_VER_MAJOR)
-    {
-        return false;
-    }
-    if (PLC_APP->rte_ver_minor > PLC_RTE_VER_MINOR)
-    {
-        return false;
-    }
+//    if (PLC_APP->hw_id != PLC_HW_ID)
+//    {
+//        return false;
+//    }
+//    //Check RTE version compatibility
+//    if (PLC_APP->rte_ver_major != PLC_RTE_VER_MAJOR)
+//    {
+//        return false;
+//    }
+//    if (PLC_APP->rte_ver_minor > PLC_RTE_VER_MINOR)
+//    {
+//        return false;
+//    }
 //    if (PLC_APP->rte_ver_patch > PLC_RTE_VER_PATCH)
 //    {
 //        return false;
@@ -145,6 +145,7 @@ bool plc_app_is_valid(void)
     PLC_CHECK_CODE(PLC_APP->log_cnt_get);
     PLC_CHECK_CODE(PLC_APP->log_msg_get);
     PLC_CHECK_CODE(PLC_APP->log_cnt_reset);
+
     //Check plc IO manager interface
     if (PLC_APP->l_tab < (plc_loc_tbl_t *)PLC_APP->data_start)
     {

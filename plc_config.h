@@ -5,6 +5,8 @@
 #ifndef _PLC_CONFIG_H_
 #define _PLC_CONFIG_H_
 
+#include "plc_abi.h"
+
 #define PLC_DISABLE_INTERRUPTS()  //TODO:
 #define PLC_ENABLE_INTERRUPTS()   //TODO:
 /*
@@ -498,7 +500,7 @@ extern void plc_diag_reset(void);
 /*
 *  PLC app abi
 */
-#define PLC_APP ((plc_app_abi_t *)0x08080000)
+extern plc_app_abi_t *PLC_APP;
 /*
 *  PLC RTE Version
 */

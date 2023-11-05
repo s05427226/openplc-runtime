@@ -16,10 +16,6 @@
 
 plc_iom_t plc_iom;
 
-#ifndef PLC_APP
-#   define PLC_APP plc_curr_app
-#endif
-
 /*Insertion sort*/
 static void _plc_loc_sort(uint16_t start, uint16_t end)
 {

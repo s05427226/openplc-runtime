@@ -26,6 +26,7 @@
 bool plc_dbg_mode = false;
 unsigned char plc_state = PLC_STATE_STOPED;
 plc_app_abi_t *plc_curr_app = (plc_app_abi_t *)&plc_app_default;
+plc_app_abi_t *PLC_APP = (plc_app_abi_t *)0;
 
 extern bool plc_app_is_valid(void);
 extern void plc_app_cstratup(void);
@@ -48,10 +49,13 @@ const char plc_hw_err_msg[] = "PLC hardware is damaged!!!";
 #define PLC_RESET_HOOK() do{}while(0)
 #endif
 
+extern plc_app_abi_t *__entry();
+
 int main()
 {
     PLC_DISABLE_INTERRUPTS();
 
+    printf("hello world...\n");
     plc_app_default_init();
     plc_wait_tmr_init();
     plc_jmpr_init();
@@ -77,8 +81,15 @@ int main()
             plc_rtc_init((tm *)&default_date);
         }
 
+        PLC_APP = &plc_app_default;
+        {
+            plc_app_abi_t *tmp = __entry();
+            if(tmp)
+                PLC_APP = tmp;
+        }
         if (plc_app_is_valid())
         {
+            printf("hello plc...\n");
             //App code is OK, do cstartup
             plc_app_cstratup();
             //Check plc io locations

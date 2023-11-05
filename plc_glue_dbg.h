@@ -10,8 +10,6 @@
 
 #include <plc_abi.h>
 
-#define PLC_APP (&plc_glue_app)
-
 #define PLC_ADDR(a) (&a)
 
 extern const plc_app_abi_t plc_glue_app;
