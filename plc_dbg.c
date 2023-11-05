@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <pthread.h>
 
 #include <plc_dbg.h>
 
@@ -104,10 +105,22 @@ void dbg_init(void)
     plc_dbg_ctrl.state = GET_CMD;
     plc_dbg_ctrl.timer = 0;
     plc_dbg_ctrl.data_hook = (void(*)(void))0;
+
+    pthread_t thread;
+    int ret = pthread_create(&thread, NULL, dbg_handler, NULL);
+    if (ret != 0) {
+        printf("Failed to create thread\n");
+        return 1;
+    }
+
+//    pthread_join(thread, NULL);
 }
 
 void dbg_handler(void)
 {
+    while(1)
+    {
+        usleep(3000);
     //Check timer, break connection on timeout
     if (PLC_DBG_TIMER_THR < PLC_TIMER(plc_dbg_ctrl.timer))
     {
@@ -667,5 +680,6 @@ void dbg_handler(void)
         }
     }
     break;
+    }
     }
 }

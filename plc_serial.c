@@ -98,7 +98,7 @@ static int g_fd = -1;
 /* This function is used to setup the debug serial port at the device reset. */
 void dbg_serial_init(void)
 {
-    
+
 }
 
 /*---------------------------------------------------------------------------*/

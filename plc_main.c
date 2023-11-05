@@ -134,8 +134,6 @@ int main()
 
     while (1)
     {
-        //Hadnle debug connection
-        dbg_handler();
         //Heart bit
         plc_tick_poll();
         plc_iom_poll();
