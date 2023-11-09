@@ -466,6 +466,8 @@ PUBLIC int CreateTcpSvrSocket(char* srcaddr, unsigned short port)
 		server_sockfd = INVALID_SOCKET;
 		DebugPrint("bind");
 	}
+
+	listen(server_sockfd, 1);
 	return server_sockfd;
 }
 
@@ -776,4 +778,9 @@ PUBLIC int UdpRecv(int fd, void *pBuf, int bufsize, int flags)
 PUBLIC int TcpRecv(int fd, void *pBuf, int bufsize, int flags)
 {
 	return recv(fd, pBuf, bufsize, flags);
+}
+
+PUBLIC int MyAccept(int fd, void *addr,int *addrlen)
+{
+    return accept(fd, addr, addrlen);
 }

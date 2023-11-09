@@ -1,6 +1,7 @@
 #ifndef __NET_H__
 #define __NET_H__
 
+
 #ifdef __cplusplus
 extern "C"{
 #endif
@@ -22,6 +23,24 @@ extern "C"{
 
 #ifndef INVALID_SOCKET
 #define INVALID_SOCKET      (-1)
+#endif
+
+#if WIN_LIKE
+
+#else
+#include <unistd.h>
+#include <string.h>
+#include <stdlib.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <netinet/tcp.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <pthread.h>
+#define closesocket(s) close(s)
+
 #endif
 
 PUBLIC int SetSockOptBroadcast(int fd);
@@ -50,6 +69,8 @@ PUBLIC int TcpSend(int fd, void *pBuf, int len, int flags);
 PUBLIC int UdpRecvFrom(int fd, void *pBuf, int bufsize, int flags, char *dstIp, unsigned short *port);
 PUBLIC int UdpRecv(int fd, void *pBuf, int bufsize, int flags);
 PUBLIC int TcpRecv(int fd, void *pBuf, int bufsize, int flags);
+
+PUBLIC int MyAccept(int fd, void *addr,int *addrlen);
 
 #ifdef __cplusplus
 }

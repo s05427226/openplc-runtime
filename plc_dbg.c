@@ -4,6 +4,7 @@
  * This file is licensed under the terms of YAPL,
  * see License.txt for details.
  */
+#include <net.h>
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -112,12 +113,26 @@ void dbg_init(void)
         printf("Failed to create thread\n");
         return 1;
     }
+    printf("create dbg thread success\n");
 
 //    pthread_join(thread, NULL);
 }
 
+extern int g_fd;
+extern int g_client;
+
+struct sockaddr {
+    unsigned short sa_family; // address family (e.g. AF_INET, AF_INET6)
+    char sa_data[14]; // socket address data
+};
+
 void dbg_handler(void)
 {
+    struct sockaddr client_addr;
+    int size = sizeof(client_addr);
+
+    while((g_client = MyAccept(g_fd, &client_addr, &size)) > 0)
+    {
     while(1)
     {
         usleep(3000);
@@ -129,6 +144,7 @@ void dbg_handler(void)
         plc_dbg_ctrl.data_hook = (void(*)(void))0;
     }
     //Bebug FSM
+    printf("command:%d\n", plc_dbg_ctrl.state);
     switch (plc_dbg_ctrl.state)
     {
     case GET_CMD:
@@ -680,6 +696,7 @@ void dbg_handler(void)
         }
     }
     break;
+    }
     }
     }
 }

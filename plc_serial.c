@@ -15,15 +15,18 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <net.h>
 
 #define USE_DBG_SOCKET
+
+int g_fd = -1;
+int g_client = -1;
 
 #ifndef USE_DBG_SOCKET
 #include <termios.h>
 
 /*****************************************************************************/
 /* Platform specific includes */
-static int g_fd = -1;
 
 /*****************************************************************************/
 /* YAPLC includes */
@@ -85,10 +88,6 @@ int dbg_serial_read(unsigned char *d, unsigned short n)
 #else
 
 /*****************************************************************************/
-/* Platform specific includes */
-static int g_fd = -1;
-
-/*****************************************************************************/
 /* YAPLC includes */
 #include <plc_config.h>
 #include <plc_dbg.h>      /*See this file for dbg_fifo API.*/
@@ -98,7 +97,11 @@ static int g_fd = -1;
 /* This function is used to setup the debug serial port at the device reset. */
 void dbg_serial_init(void)
 {
-
+    g_fd = CreateTcpSvrSocket("127.0.0.1", 6666);
+    if(g_fd)
+    {
+        printf("create socket on 6666 success.\n");
+    }
 }
 
 /*---------------------------------------------------------------------------*/
@@ -107,6 +110,9 @@ int dbg_serial_write(unsigned char *d, unsigned short n)
 {
     int res = 0;
     PLC_DISABLE_INTERRUPTS();
+
+    if(g_client > 0)
+        res = TcpSend(g_client, d, n, 0);
 
     PLC_ENABLE_INTERRUPTS();
     return res; /*Return number of bytes written.*/
@@ -117,6 +123,9 @@ int dbg_serial_read(unsigned char *d, unsigned short n)
 {
     int res = 0;
     PLC_DISABLE_INTERRUPTS();
+
+    if(g_client > 0)
+        res = TcpRecv(g_client, d, n, 0);
 
     PLC_ENABLE_INTERRUPTS();
     return res; /*Return number of bytes red.*/
