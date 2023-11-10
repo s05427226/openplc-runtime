@@ -108,7 +108,7 @@ void dbg_init(void)
     plc_dbg_ctrl.data_hook = (void(*)(void))0;
 
     pthread_t thread;
-    int ret = pthread_create(&thread, NULL, dbg_handler, NULL);
+    int ret = pthread_create(&thread, NULL, dbg_server, NULL);
     if (ret != 0) {
         printf("Failed to create thread\n");
         return 1;
@@ -128,11 +128,6 @@ struct sockaddr {
 
 void dbg_handler(void)
 {
-    struct sockaddr client_addr;
-    int size = sizeof(client_addr);
-
-    while((g_client = MyAccept(g_fd, &client_addr, &size)) > 0)
-    {
     while(1)
     {
         usleep(3000);
@@ -144,7 +139,6 @@ void dbg_handler(void)
         plc_dbg_ctrl.data_hook = (void(*)(void))0;
     }
     //Bebug FSM
-    printf("command:%d\n", plc_dbg_ctrl.state);
     switch (plc_dbg_ctrl.state)
     {
     case GET_CMD:
@@ -179,6 +173,8 @@ void dbg_handler(void)
             plc_dbg_ctrl.tmp_len = 2;
             plc_dbg_ctrl.tmp = &plc_dbg_ctrl.tr_buf.data[0];
         }
+        else
+            return;
     }
     break;
 
@@ -311,6 +307,8 @@ void dbg_handler(void)
             int read_res;
             //Must read before timeout!
             read_res = dbg_serial_read(plc_dbg_ctrl.data, plc_dbg_ctrl.data_len);
+            if(read_res <= 0)
+                return;
             plc_dbg_ctrl.data     += read_res;
             plc_dbg_ctrl.data_len -= read_res;
         }
@@ -406,6 +404,8 @@ void dbg_handler(void)
             int read_res;
             //Must read before timeout!
             read_res = dbg_serial_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+            if(read_res <= 0)
+                return;
             plc_dbg_ctrl.tmp     += read_res;
             plc_dbg_ctrl.tmp_len  -= read_res;
         }
@@ -435,6 +435,9 @@ void dbg_handler(void)
             //Must read before timeout!
             int read_res;
             read_res = dbg_serial_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+            if(read_res <= 0)
+                return;
+
             plc_dbg_ctrl.tmp         += read_res;
             plc_dbg_ctrl.tmp_len     -= read_res;
             plc_dbg_ctrl.data_len    -= read_res;
@@ -489,6 +492,9 @@ void dbg_handler(void)
             int read_res;
             //Must read before timeout!
             read_res = dbg_serial_read(plc_dbg_ctrl.data, plc_dbg_ctrl.tmp_len);
+            if(read_res <= 0)
+                return;
+
             plc_dbg_ctrl.data        += read_res;
             plc_dbg_ctrl.tmp_len     -= (uint8_t)read_res;
             plc_dbg_ctrl.data_len    -= read_res;
@@ -546,6 +552,8 @@ void dbg_handler(void)
             plc_dbg_ctrl.tmp_len = 4;
             plc_dbg_ctrl.tmp = (uint8_t *)&plc_dbg_ctrl.tr.get_log_msg.msg_id;
         }
+        else
+            return;
     }
     break;
 
@@ -556,6 +564,9 @@ void dbg_handler(void)
             int read_res;
             //Must read before timeout
             read_res = dbg_serial_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+            if(read_res <= 0)
+                return;
+
             plc_dbg_ctrl.tmp         += read_res;
             plc_dbg_ctrl.tmp_len      -= read_res;
             plc_dbg_ctrl.data_len     -= read_res;
@@ -698,5 +709,16 @@ void dbg_handler(void)
     break;
     }
     }
+}
+
+void dbg_server(void)
+{
+    struct sockaddr client_addr;
+    int size = sizeof(client_addr);
+
+    while(1)
+    {
+        g_client = MyAccept(g_fd, &client_addr, &size);
+        dbg_handler();
     }
 }
