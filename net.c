@@ -1,29 +1,9 @@
-
-#include "net.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <time.h>
 
-#if WIN_LIKE
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
-#include <mstcpip.h>
-#else
-#include <unistd.h>
-#include <string.h>
-#include <stdlib.h>
-#include <fcntl.h>
-#include <errno.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <netinet/tcp.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <pthread.h>
-#define closesocket(s) close(s)
-
-#endif
+#include "net.h"
 
 #ifndef FALSE
 #define FALSE 0
@@ -39,11 +19,8 @@
 #define DebugPrint(fmt, ...)
 #endif
 
-
-
 #define MULTICAST_TTL    10
 #define RECV_BUF_SIZE    1024*16   /*16k*/
-
 
 typedef struct tagIpHdr
 {

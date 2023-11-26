@@ -1,32 +1,7 @@
 #ifndef __NET_H__
 #define __NET_H__
 
-
-#ifdef __cplusplus
-extern "C"{
-#endif
-
-#define WIN_LIKE _WIN32
-
 #if WIN_LIKE
-	/*
-	Use PUBLIC on function declarations and definitions (*.c and *.h).
-	*/
-#define PUBLIC      __declspec(dllexport)
-#define PUBLIC_DATA __declspec(dllexport)
-#define PRIVATE     static
-#else
-#define PUBLIC      __attribute__ ((visibility("default")))
-#define PUBLIC_DATA extern
-#define PRIVATE     static
-#endif
-
-#ifndef INVALID_SOCKET
-#define INVALID_SOCKET      (-1)
-#endif
-
-#if WIN_LIKE
-
 #else
 #include <unistd.h>
 #include <string.h>
@@ -39,8 +14,29 @@ extern "C"{
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <pthread.h>
-#define closesocket(s) close(s)
+#endif
 
+#ifdef __cplusplus
+extern "C"{
+#endif
+
+#if WIN_LIKE
+	/*
+	Use PUBLIC on function declarations and definitions (*.c and *.h).
+	*/
+#define PUBLIC      __declspec(dllexport)
+#define PUBLIC_DATA __declspec(dllexport)
+#define PRIVATE     static
+#else
+#define PUBLIC      __attribute__ ((visibility("default")))
+#define PUBLIC_DATA extern
+#define PRIVATE     static
+
+#define closesocket(s) close(s)
+#endif
+
+#ifndef INVALID_SOCKET
+#define INVALID_SOCKET      (-1)
 #endif
 
 PUBLIC int SetSockOptBroadcast(int fd);

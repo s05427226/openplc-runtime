@@ -6,6 +6,7 @@
  */
 #include <net.h>
 
+#include <stdio.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <pthread.h>
@@ -111,7 +112,7 @@ void dbg_init(void)
     int ret = pthread_create(&thread, NULL, dbg_server, NULL);
     if (ret != 0) {
         printf("Failed to create thread\n");
-        return 1;
+        return;
     }
     printf("create dbg thread success\n");
 
@@ -121,10 +122,12 @@ void dbg_init(void)
 extern int g_fd;
 extern int g_client;
 
+#ifndef _GNU_SOURCE
 struct sockaddr {
     unsigned short sa_family; // address family (e.g. AF_INET, AF_INET6)
     char sa_data[14]; // socket address data
 };
+#endif
 
 void dbg_handler(void)
 {
@@ -583,9 +586,9 @@ void dbg_handler(void)
                                         plc_dbg_ctrl.tr.get_log_msg.msg_id,
                                         &plc_dbg_ctrl.tr_buf.log_msg[0],
                                         256,
-                                        &plc_dbg_ctrl.tr.get_log_msg.tick,
-                                        &plc_dbg_ctrl.tr.get_log_msg.sec,
-                                        &plc_dbg_ctrl.tr.get_log_msg.nsec
+                                        (uint32_t *)&plc_dbg_ctrl.tr.get_log_msg.tick,
+                                        (uint32_t *)&plc_dbg_ctrl.tr.get_log_msg.sec,
+                                        (uint32_t *)&plc_dbg_ctrl.tr.get_log_msg.nsec
                                    );
 
             plc_dbg_ctrl.data_len += 12; // Tick+Sec+NSec+Data
@@ -712,7 +715,7 @@ void dbg_handler(void)
     }
 }
 
-void dbg_server(void)
+void *dbg_server(void *params)
 {
     struct sockaddr client_addr;
     int size = sizeof(client_addr);

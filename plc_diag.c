@@ -12,6 +12,7 @@
 
 #include <plc_config.h>
 #include <plc_abi.h>
+#include <plc_app_default.h>
 #include <plc_dbg.h>
 #include <plc_diag.h>
 #include <plc_iom.h>
