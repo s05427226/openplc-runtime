@@ -5,6 +5,27 @@
 
 #include "net.h"
 
+#ifdef WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <mstcpip.h>
+#else
+#include <unistd.h>
+#include <string.h>
+#include <stdlib.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <netinet/tcp.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <pthread.h>
+#define closesocket(s) close(s)
+
+#endif
+
 #ifndef FALSE
 #define FALSE 0
 #endif
@@ -45,7 +66,7 @@ typedef struct tagIcmpHdr
     unsigned short seq;
 } IcmpHdr_t;
 
-#if WIN_LIKE
+#ifdef WIN32
 #define SLEEP_SEC(seconds) do {Sleep(1000*(seconds));} while (0)
 #define SLEEP_MSEC(ms) do {Sleep((ms));} while (0)
 #else
@@ -53,7 +74,7 @@ typedef struct tagIcmpHdr
 #define SLEEP_MSEC(ms) do { usleep(1000*(ms));} while (0)
 #endif
 
-#if WIN_LIKE
+#ifdef WIN32
 #define InitSocketAddr(pstSockAddr, family, port, addr) \
 do{\
     (pstSockAddr)->sin_family = family; \
@@ -79,7 +100,7 @@ static inline char *GetLastErrorStr(void)
 }
 #endif
 
-#if WIN_LIKE
+#ifdef WIN32
 PUBLIC int gettimeofday(struct timeval *tp, void *tzp)
 {
     time_t clock;
@@ -104,7 +125,7 @@ PRIVATE int createSocket(int type)
 {
     int socketFd = INVALID_SOCKET;
 
-#ifdef WIN_LIKE
+#ifdef WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
 #endif
@@ -134,9 +155,8 @@ PRIVATE int setSockOptReuseAddr(int fd)
 }
 
 PRIVATE int setSockOptBindIntf(int fd, char *pInfName)
-
 {
-#if (WIN_LIKE==0)
+#ifndef WIN32
     int ret = 0;
 
     ret = setsockopt(fd,
@@ -151,7 +171,6 @@ PRIVATE int setSockOptBindIntf(int fd, char *pInfName)
     }
 #endif
     return 0;
-
 }
 
 PUBLIC int SetSockOptBroadcast(int fd)
@@ -167,8 +186,6 @@ PUBLIC int SetSockOptBroadcast(int fd)
     }
     return 0;
 }
-
-
 
 PUBLIC int SetSockOptMulticast(int fd,const char *pSrcAddr,const char *pMultiAddr,unsigned short port)
 {
@@ -417,7 +434,7 @@ PUBLIC int CreateTcpSvrSocket(char* srcaddr, unsigned short port)
     tcpsvr_addr.sin_family = AF_INET;
     tcpsvr_addr.sin_port = htons(port);
     bindaddr = ((NULL == srcaddr) ? htonl(INADDR_ANY) : inet_addr(srcaddr));
-#if WIN_LIKE
+#ifdef WIN32
     tcpsvr_addr.sin_addr.S_un.S_addr = bindaddr;
 #else //defined(linux)
     tcpsvr_addr.sin_addr.s_addr = bindaddr;
@@ -646,7 +663,7 @@ PUBLIC int Ping(char *pLocalAddr,
         return -2;
     }
 
-#if WIN_LIKE
+#ifdef WIN32
     {
         int timeOut = 1000;
         setsockopt(sRawSocket, SOL_SOCKET, SO_RCVTIMEO, (char*)&timeOut, sizeof(int));

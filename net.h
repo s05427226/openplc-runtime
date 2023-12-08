@@ -1,7 +1,24 @@
 #ifndef __NET_H__
 #define __NET_H__
 
-#if WIN_LIKE
+#ifdef WIN32
+/*
+    Use PUBLIC on function declarations and definitions (*.c and *.h).
+    */
+#define PUBLIC      __declspec(dllexport)
+#define PUBLIC_DATA __declspec(dllexport)
+#define PRIVATE     static
+#else
+#define PUBLIC      __attribute__ ((visibility("default")))
+#define PUBLIC_DATA extern
+#define PRIVATE     static
+#endif
+
+#ifndef INVALID_SOCKET
+#define INVALID_SOCKET      (-1)
+#endif
+
+#ifdef WIN32
 #else
 #include <unistd.h>
 #include <string.h>
@@ -20,7 +37,7 @@
 extern "C"{
 #endif
 
-#if WIN_LIKE
+#ifdef WIN32
 	/*
 	Use PUBLIC on function declarations and definitions (*.c and *.h).
 	*/
