@@ -221,6 +221,7 @@ bool plc_iom_check_and_sort(void)
         PLC_APP->w_tab[i] = 0;
     }
 
+    plc_iom.l_tab = PLC_APP->l_tab;
     return true;
 }
 

@@ -92,6 +92,7 @@ typedef struct _plc_iom_t plc_iom_t;
 struct _plc_iom_t
 {
     volatile uint32_t tick;    /*!<tick counter           */
+    plc_loc_tbl_t *l_tab;
     uint16_t m_begin;          /*!<Memory locations begin */
     uint16_t m_end;            /*!<Memory locations end   */
     volatile bool     tflg;    /*!<tick flag              */

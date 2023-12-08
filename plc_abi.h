@@ -102,8 +102,8 @@ typedef struct
     void (*set_timer)(unsigned long long, unsigned long long);
 
     int  (*check_retain_buf)(void);
-    void (*invalidate_retain_buf)(void); //���������� ����� �����������
-    void (*validate_retain_buf)(void);   //���������� ����� ����������
+    void (*invalidate_retain_buf)(void);
+    void (*validate_retain_buf)(void);
 
     void (*retain)(unsigned int, unsigned int, void *);
     void (*remind)(unsigned int, unsigned int, void *);

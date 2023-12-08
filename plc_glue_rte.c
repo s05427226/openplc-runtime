@@ -147,7 +147,7 @@ bool plc_app_is_valid(void)
     PLC_CHECK_CODE(PLC_APP->log_cnt_reset);
 
     //Check plc IO manager interface
-    if (PLC_APP->l_tab < (plc_loc_tbl_t *)PLC_APP->data_start)
+    /*if (PLC_APP->l_tab < (plc_loc_tbl_t *)PLC_APP->data_start)
     {
         return false;
     }
@@ -163,7 +163,7 @@ bool plc_app_is_valid(void)
     if (PLC_APP->w_tab > PLC_APP->bss_end)
     {
         return false;
-    }
+    }*/
     ///TODO: Add with CRC check
     return is_correct;
 }

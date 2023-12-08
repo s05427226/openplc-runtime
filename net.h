@@ -41,17 +41,13 @@ extern "C"{
 
 PUBLIC int SetSockOptBroadcast(int fd);
 PUBLIC int SetSockOptMulticast(int fd,const char *pSrcAddr,const char *pMultiAddr,unsigned short port);
-/*
-当tcp包小于mss时不缓存立即发送
-*/
+
 PUBLIC int SetTcpNoDelay(int fd);
 PUBLIC int SetSockSendBufSize(int fd, int size);
 PUBLIC int SetSockRecvBufSize(int fd, int size);
 PUBLIC int SetSockSendTimeout(int fd, int timeMs);
 PUBLIC int SetSockRecvTimeout(int fd, int timeMs);
-/*
-	根据网卡名字创建udp socket，在linux下有用
-*/
+
 PUBLIC int CreateUdpInfSocket(char *pInfName, unsigned short port);
 PUBLIC int CreateUdpSocket(char *pSrcAddr, unsigned short port);
 PUBLIC int CreateBroadcastSocket(char *pSrcAddr, unsigned short port);

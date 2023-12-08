@@ -133,7 +133,7 @@ void dbg_handler(void)
 {
     while(1)
     {
-        usleep(3000);
+        // usleep(3000);
     //Check timer, break connection on timeout
     if (PLC_DBG_TIMER_THR < PLC_TIMER(plc_dbg_ctrl.timer))
     {
@@ -152,7 +152,6 @@ void dbg_handler(void)
         if (dbg_serial_read(&plc_dbg_ctrl.cmd, 1))
         {
             //Handle command stage 1 (Immediate actions)
-            printf("dbg_serial_read(&plc_dbg_ctrl.cmd, 1)\n");
             switch (plc_dbg_ctrl.cmd)
             {
             case DBG_CMD_START:

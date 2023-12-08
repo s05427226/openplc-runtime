@@ -17,6 +17,7 @@ void noise_flt_init(noise_flt_t * self, uint8_t depth, uint16_t val)
     {
         self->data[i] = val;
     }
+
     self->depth = depth;
     self->idx = 0;
 }

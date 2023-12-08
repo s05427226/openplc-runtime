@@ -62,8 +62,10 @@ plc_app_abi_t * __attribute__((weak))__entry(void)
 int main()
 {
     PLC_DISABLE_INTERRUPTS();
+    setbuf(stdout, NULL);
 
-    printf("hello world...\n");
+    printf("hello world...123\n");
+
     plc_app_default_init();
     plc_wait_tmr_init();
     plc_jmpr_init();

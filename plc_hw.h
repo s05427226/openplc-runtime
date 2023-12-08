@@ -13,6 +13,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define PLC_INPUT_MEMORY_SIZE	128
+#define PLC_OUTPUT_MEMORY_SIZE	128
+
 void plc_jmpr_init(void);
 bool plc_dbg_jmpr_get(void);
 bool plc_rst_jmpr_get(void);
