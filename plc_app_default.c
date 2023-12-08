@@ -203,7 +203,7 @@ int startPLC(int argc, char **argv)
     (void)argc;
     (void)argv;
 
-    printf("*");
+//    printf("*");
 //    TODO:
 //    plc_tick_setup(0, 1000000ull);
 

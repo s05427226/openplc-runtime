@@ -8,6 +8,8 @@
  * 2022-04-03     s0542       the first version
  */
 
+#include <stdio.h>
+#include <unistd.h>
 #include <iec_types_all.h>
 
 #include <plc_config.h>
@@ -51,6 +53,12 @@ const char plc_hw_err_msg[] = "PLC hardware is damaged!!!";
 
 extern plc_app_abi_t *__entry();
 
+plc_app_abi_t * __attribute__((weak))__entry(void)
+{
+    printf("just for compile\n");
+    return NULL;
+}
+
 int main()
 {
     PLC_DISABLE_INTERRUPTS();
@@ -81,7 +89,7 @@ int main()
             plc_rtc_init((tm *)&default_date);
         }
 
-        PLC_APP = &plc_app_default;
+        PLC_APP = (plc_app_abi_t *)&plc_app_default;
         {
             plc_app_abi_t *tmp = __entry();
             if(tmp)

@@ -92,7 +92,6 @@ see next comments.
 */
 void plc_tick_setup(uint64_t tick_next, uint64_t tick_period)
 {
-    printf("plc_tick_setup\n");
     /*
     Do next tick in "tick_next" nanoseconds.
     

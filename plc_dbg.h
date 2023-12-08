@@ -182,6 +182,6 @@ static inline void plc_app_stop(void)
 
 extern void dbg_init(void);
 extern void dbg_handler(void);
-extern void dbg_server(void);
+extern void *dbg_server(void *);
 
 #endif /* APPLICATIONS_PLC_DBG_H_ */
