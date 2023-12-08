@@ -1,27 +1,27 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "net.h"
 
 #ifdef WIN32
+#include <mstcpip.h>
+#include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <windows.h>
-#include <mstcpip.h>
 #else
-#include <unistd.h>
-#include <string.h>
-#include <stdlib.h>
-#include <fcntl.h>
+#include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
-#include <netinet/tcp.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <pthread.h>
+#include <unistd.h>
 #define closesocket(s) close(s)
 
 #endif
@@ -35,13 +35,13 @@
 #endif
 
 #if Debug
-#define DebugPrint(fmt, ...)            printf(__FILE__":%d :"fmt"\n", __LINE__, ##__VA_ARGS__)
+#define DebugPrint(fmt, ...) printf(__FILE__ ":%d :" fmt "\n", __LINE__, ##__VA_ARGS__)
 #else
 #define DebugPrint(fmt, ...)
 #endif
 
-#define MULTICAST_TTL    10
-#define RECV_BUF_SIZE    1024*16   /*16k*/
+#define MULTICAST_TTL 10
+#define RECV_BUF_SIZE 1024 * 16 /*16k*/
 
 typedef struct tagIpHdr
 {
@@ -67,27 +67,39 @@ typedef struct tagIcmpHdr
 } IcmpHdr_t;
 
 #ifdef WIN32
-#define SLEEP_SEC(seconds) do {Sleep(1000*(seconds));} while (0)
-#define SLEEP_MSEC(ms) do {Sleep((ms));} while (0)
+#define SLEEP_SEC(seconds) \
+    do { \
+        Sleep(1000 * (seconds)); \
+    } while (0)
+#define SLEEP_MSEC(ms) \
+    do { \
+        Sleep((ms)); \
+    } while (0)
 #else
-#define SLEEP_SEC(seconds) do { sleep(seconds);} while (0)
-#define SLEEP_MSEC(ms) do { usleep(1000*(ms));} while (0)
+#define SLEEP_SEC(seconds) \
+    do { \
+        sleep(seconds); \
+    } while (0)
+#define SLEEP_MSEC(ms) \
+    do { \
+        usleep(1000 * (ms)); \
+    } while (0)
 #endif
 
 #ifdef WIN32
 #define InitSocketAddr(pstSockAddr, family, port, addr) \
-do{\
-    (pstSockAddr)->sin_family = family; \
-    (pstSockAddr)->sin_port = htons(port); \
-    (pstSockAddr)->sin_addr.S_un.S_addr = (addr); \
-} while (0)
+    do { \
+        (pstSockAddr)->sin_family = family; \
+        (pstSockAddr)->sin_port = htons(port); \
+        (pstSockAddr)->sin_addr.S_un.S_addr = (addr); \
+    } while (0)
 #else
 #define InitSocketAddr(pstSockAddr, family, port, addr) \
-do{\
-    (pstSockAddr)->sin_family = family; \
-    (pstSockAddr)->sin_port = htons(port); \
-    (pstSockAddr)->sin_addr.s_addr = (addr); \
-} while (0)
+    do { \
+        (pstSockAddr)->sin_family = family; \
+        (pstSockAddr)->sin_port = htons(port); \
+        (pstSockAddr)->sin_addr.s_addr = (addr); \
+    } while (0)
 
 static inline int GetLastError(void)
 {
@@ -131,8 +143,7 @@ PRIVATE int createSocket(int type)
 #endif
 
     socketFd = socket(AF_INET, type, 0);
-    if (socketFd < 0)
-    {
+    if (socketFd < 0) {
         DebugPrint("socket %d fail:%d", type, GetLastError());
         return -1;
     }
@@ -146,8 +157,7 @@ PRIVATE int setSockOptReuseAddr(int fd)
     int on = 1;
 
     ret = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
-    if (-1 == ret)
-    {
+    if (-1 == ret) {
         DebugPrint("setsockopt REUSEADDR fail:%d", GetLastError());
         return -1;
     }
@@ -159,13 +169,8 @@ PRIVATE int setSockOptBindIntf(int fd, char *pInfName)
 #ifndef WIN32
     int ret = 0;
 
-    ret = setsockopt(fd,
-        SOL_SOCKET,
-        SO_BINDTODEVICE,
-        pInfName,
-        strlen(pInfName));
-    if (0 != ret)
-    {
+    ret = setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, pInfName, strlen(pInfName));
+    if (0 != ret) {
         DebugPrint("setsockopt %s fail:%d\r\n", pInfName, GetLastError());
         return -1;
     }
@@ -179,15 +184,17 @@ PUBLIC int SetSockOptBroadcast(int fd)
     int broadcast = 1;
 
     ret = setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast));
-    if (-1 == ret)
-    {
+    if (-1 == ret) {
         DebugPrint("setsockopt BROADCAST fail:%d", GetLastError());
         return -1;
     }
     return 0;
 }
 
-PUBLIC int SetSockOptMulticast(int fd,const char *pSrcAddr,const char *pMultiAddr,unsigned short port)
+PUBLIC int SetSockOptMulticast(int fd,
+                               const char *pSrcAddr,
+                               const char *pMultiAddr,
+                               unsigned short port)
 {
     char loop;
     int ret = 0;
@@ -195,13 +202,11 @@ PUBLIC int SetSockOptMulticast(int fd,const char *pSrcAddr,const char *pMultiAdd
     char ttl = MULTICAST_TTL;
     unsigned long localAddr = INADDR_NONE;
 
-    if (fd < 0)
-    {
+    if (fd < 0) {
         return -1;
     }
 
-    if (NULL == pMultiAddr)
-    {
+    if (NULL == pMultiAddr) {
         return -2;
     }
 
@@ -209,37 +214,28 @@ PUBLIC int SetSockOptMulticast(int fd,const char *pSrcAddr,const char *pMultiAdd
 
     ipmreq.imr_multiaddr.s_addr = inet_addr(pMultiAddr);
     ipmreq.imr_interface.s_addr = localAddr;
-    ret = setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, (char *)&ipmreq, sizeof(struct ip_mreq));
-    if (0 != ret)
-    {
+    ret = setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, (char *) &ipmreq, sizeof(struct ip_mreq));
+    if (0 != ret) {
         return -3;
     }
 #if 0
 
     loop = 0;
-
     ret = setsockopt(fd, IPPROTO_IP, IP_MULTICAST_LOOP, (char *)&loop, sizeof(char));
-
     if (0 != ret)
-
     {
-
         return -4;
-
     }
 #endif
-    if (NULL != pSrcAddr)
-    {
-        ret = setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, (char *)&localAddr, sizeof(localAddr));
-        if (0 != ret)
-        {
+    if (NULL != pSrcAddr) {
+        ret = setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, (char *) &localAddr, sizeof(localAddr));
+        if (0 != ret) {
             return -5;
         }
     }
 
-    ret = setsockopt(fd, IPPROTO_IP, IP_MULTICAST_TTL, (char *)&ttl, sizeof(char));
-    if (0 != ret)
-    {
+    ret = setsockopt(fd, IPPROTO_IP, IP_MULTICAST_TTL, (char *) &ttl, sizeof(char));
+    if (0 != ret) {
         return -6;
     }
     return 0;
@@ -251,8 +247,7 @@ PUBLIC int SetTcpNoDelay(int fd)
     int on = 1;
 
     ret = setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
-    if (-1 == ret)
-    {
+    if (-1 == ret) {
         DebugPrint("setsockopt TCP_NODELAY fail:%d", GetLastError());
         return -1;
     }
@@ -262,10 +257,8 @@ PUBLIC int SetTcpNoDelay(int fd)
 PUBLIC int SetSockSendBufSize(int fd, int size)
 {
     int ret = 0;
-    ret = setsockopt(fd, SOL_SOCKET, SO_SNDBUF,
-        (void *)&size, sizeof(int));
-    if (0 != ret)
-    {
+    ret = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (void *) &size, sizeof(int));
+    if (0 != ret) {
         return -1;
     }
     return 0;
@@ -274,13 +267,9 @@ PUBLIC int SetSockSendBufSize(int fd, int size)
 PUBLIC int SetSockRecvBufSize(int fd, int size)
 {
     int ret = 0;
-    ret = setsockopt(fd, SOL_SOCKET, SO_RCVBUF,
+    ret = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (void *) &size, sizeof(int));
 
-        (void *)&size, sizeof(int));
-
-    if (0 != ret)
-
-    {
+    if (0 != ret) {
         return -1;
     }
     return 0;
@@ -293,10 +282,8 @@ PUBLIC int SetSockSendTimeout(int fd, int timeMs)
 
     timeOut.tv_sec = timeMs / 1000;
     timeOut.tv_usec = (timeMs % 1000) * 1000;
-    ret = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO,
-        (void *)&timeOut, sizeof(struct timeval));
-    if (0 != ret)
-    {
+    ret = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (void *) &timeOut, sizeof(struct timeval));
+    if (0 != ret) {
         return -1;
     }
     return 0;
@@ -309,55 +296,47 @@ PUBLIC int SetSockRecvTimeout(int fd, int timeMs)
 
     timeOut.tv_sec = timeMs / 1000;
     timeOut.tv_usec = (timeMs % 1000) * 1000;
-    ret = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO,
-        (void *)&timeOut, sizeof(struct timeval));
-    if (0 != ret)
-    {
+    ret = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (void *) &timeOut, sizeof(struct timeval));
+    if (0 != ret) {
         return -1;
     }
     return 0;
 }
 
-PRIVATE int createUdpSocket(char *pInfName,char *pSrcAddr,unsigned short port,int reuseAddr)
+PRIVATE int createUdpSocket(char *pInfName, char *pSrcAddr, unsigned short port, int reuseAddr)
 {
     int ret = 0;
     struct sockaddr_in srcAddr;
     int socketFd = INVALID_SOCKET;
 
     socketFd = CreateUdpSocket(pSrcAddr, port);
-    if (socketFd < 0)
-    {
+    if (socketFd < 0) {
         return -1;
     }
 
-    if (reuseAddr)
-    {
+    if (reuseAddr) {
         ret = setSockOptReuseAddr(socketFd);
-        if (0 != ret)
-        {
+        if (0 != ret) {
             ret = -2;
             goto err;
         }
     }
 
-    if (NULL != pInfName)
-    {
+    if (NULL != pInfName) {
         ret = setSockOptBindIntf(socketFd, pInfName);
-        if (0 != ret)
-        {
+        if (0 != ret) {
             ret = -3;
             goto err;
         }
     }
 
     InitSocketAddr(&srcAddr,
-        AF_INET,
-        port,
-        ((NULL == pSrcAddr) ? htonl(INADDR_ANY) : inet_addr(pSrcAddr)));
+                   AF_INET,
+                   port,
+                   ((NULL == pSrcAddr) ? htonl(INADDR_ANY) : inet_addr(pSrcAddr)));
 
-    ret = bind(socketFd, (struct sockaddr *)&srcAddr, sizeof(srcAddr));
-    if (0 != ret)
-    {
+    ret = bind(socketFd, (struct sockaddr *) &srcAddr, sizeof(srcAddr));
+    if (0 != ret) {
         DebugPrint("bind fail:%d", GetLastError());
         ret = -4;
         goto err;
@@ -384,41 +363,41 @@ PUBLIC int CreateBroadcastSocket(char *pSrcAddr, unsigned short port)
     int socketFd = INVALID_SOCKET;
 
     socketFd = CreateUdpSocket(pSrcAddr, port);
-    if (socketFd < 0)
-    {
+    if (socketFd < 0) {
         return -1;
     }
+
     ret = SetSockOptBroadcast(socketFd);
-    if (0 != ret)
-    {
+    if (0 != ret) {
         closesocket(socketFd);
         return -2;
     }
     return socketFd;
 }
 
-PUBLIC int CreateMulticaseSocket(char* pSrcAddr,const char *pMultiAddr,unsigned short port,int reuseAddr)
+PUBLIC int CreateMulticaseSocket(char *pSrcAddr,
+                                 const char *pMultiAddr,
+                                 unsigned short port,
+                                 int reuseAddr)
 {
     int ret = 0;
     int socketFd = INVALID_SOCKET;
     socketFd = createUdpSocket(NULL, pSrcAddr, port, reuseAddr);
-    if (socketFd < 0)
-    {
+    if (socketFd < 0) {
         return -1;
     }
 
     ret = SetSockOptMulticast(socketFd, pSrcAddr, pMultiAddr, port);
-    if (0 != ret)
-    {
+    if (0 != ret) {
         closesocket(socketFd);
         return -2;
     }
     return socketFd;
 }
 
-PUBLIC int CreateTcpSvrSocket(char* srcaddr, unsigned short port)
+PUBLIC int CreateTcpSvrSocket(char *srcaddr, unsigned short port)
 {
-    int  server_sockfd = INVALID_SOCKET;
+    int server_sockfd = INVALID_SOCKET;
     int len;
     struct sockaddr_in tcpsvr_addr;
     struct sockaddr_in remote_addr;
@@ -440,13 +419,11 @@ PUBLIC int CreateTcpSvrSocket(char* srcaddr, unsigned short port)
     tcpsvr_addr.sin_addr.s_addr = bindaddr;
 #endif
 
-    if ((server_sockfd = socket(AF_INET, SOCK_STREAM, 0)) <= 0)
-    {
+    if ((server_sockfd = socket(AF_INET, SOCK_STREAM, 0)) <= 0) {
         server_sockfd = INVALID_SOCKET;
     }
 
-    if (bind(server_sockfd, (struct sockaddr *)&tcpsvr_addr, sizeof(struct sockaddr)) < 0)
-    {
+    if (bind(server_sockfd, (struct sockaddr *) &tcpsvr_addr, sizeof(struct sockaddr)) < 0) {
         closesocket(server_sockfd);
         server_sockfd = INVALID_SOCKET;
         DebugPrint("bind");
@@ -456,7 +433,7 @@ PUBLIC int CreateTcpSvrSocket(char* srcaddr, unsigned short port)
     return server_sockfd;
 }
 
-PUBLIC int CreateTcpClientSocket(char* remote_addr, unsigned short remote_port)
+PUBLIC int CreateTcpClientSocket(char *remote_addr, unsigned short remote_port)
 {
     int tSock = INVALID_SOCKET;
     struct sockaddr_in tcpsvr_addr;
@@ -476,14 +453,12 @@ PUBLIC int CreateTcpClientSocket(char* remote_addr, unsigned short remote_port)
 #else //defined(linux)
     tcpsvr_addr.sin_addr.s_addr = bindaddr;
 #endif
-    if ((tSock = socket(AF_INET, SOCK_STREAM, 0)) <= 0)
-    {
+    if ((tSock = socket(AF_INET, SOCK_STREAM, 0)) <= 0) {
         DebugPrint("socket");
         tSock = INVALID_SOCKET;
         goto end;
     }
-    if (connect(tSock, (struct sockaddr *)&tcpsvr_addr, sizeof(struct sockaddr)) < 0)
-    {
+    if (connect(tSock, (struct sockaddr *) &tcpsvr_addr, sizeof(struct sockaddr)) < 0) {
         closesocket(tSock);
         tSock = INVALID_SOCKET;
         DebugPrint("connect");
@@ -494,64 +469,54 @@ end:
 }
 
 #ifdef WIN32
-PUBLIC int  SocketSetKeepAlive(int fd)
+PUBLIC int SocketSetKeepAlive(int fd)
 {
     int ret;
     int alive;
     struct tcp_keepalive kavars[1] = {
         1,
-        10 * 1000,        /* 10 seconds */
-        5 * 1000          /* 5 seconds */
+        10 * 1000, /* 10 seconds */
+        5 * 1000   /* 5 seconds */
     };
 
     /* Set: use keepalive on fd */
     alive = 1;
-    if (setsockopt
-        (fd, SOL_SOCKET, SO_KEEPALIVE, (const char *)&alive,
-        sizeof(alive)) != 0)
-    {
+    if (setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, (const char *) &alive, sizeof(alive)) != 0) {
         DebugPrint("Set keep alive error: %s.\n", strerror(errno));
         return -1;
     }
-    if (WSAIoctl
-        (fd, SIO_KEEPALIVE_VALS, kavars, sizeof(kavars), NULL, sizeof(int), &ret, NULL,
-        NULL) != 0)
-    {
+    if (WSAIoctl(fd, SIO_KEEPALIVE_VALS, kavars, sizeof(kavars), NULL, sizeof(int), &ret, NULL, NULL)
+        != 0) {
         DebugPrint("Set keep alive error: %s.\n", strerror(WSAGetLastError()));
         return -1;
     }
     return 0;
 }
 #else
-int  SocketSetKeepAlive(int fd)
+int SocketSetKeepAlive(int fd)
 {
     int ret, error, flag, alive, idle, cnt, intv;
     /* Set: use keepalive on fd */
     alive = 1;
-    if (setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &alive, sizeof(alive)) != 0)
-    {
+    if (setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &alive, sizeof(alive)) != 0) {
         DebugPrint("Set keep alive");
         return -1;
     }
 
     idle = 10;
-    if (setsockopt(fd, SOL_TCP, TCP_KEEPIDLE, &idle, sizeof(idle)) != 0)
-    {
+    if (setsockopt(fd, SOL_TCP, TCP_KEEPIDLE, &idle, sizeof(idle)) != 0) {
         DebugPrint("Set keepalive idle error: %s.\n", strerror(errno));
         return -1;
     }
 
     intv = 5;
-    if (setsockopt(fd, SOL_TCP, TCP_KEEPINTVL, &intv, sizeof intv) != 0)
-    {
+    if (setsockopt(fd, SOL_TCP, TCP_KEEPINTVL, &intv, sizeof intv) != 0) {
         DebugPrint("Set keepalive intv :");
         return -1;
     }
 
-    /* ?????????????????????????????? */
     cnt = 3;
-    if (setsockopt(fd, SOL_TCP, TCP_KEEPCNT, &cnt, sizeof cnt) != 0)
-    {
+    if (setsockopt(fd, SOL_TCP, TCP_KEEPCNT, &cnt, sizeof cnt) != 0) {
         DebugPrint("Set keepalive cnt :");
         return -1;
     }
@@ -562,7 +527,7 @@ int  SocketSetKeepAlive(int fd)
 
 PRIVATE int createIcmpSocket(char *pSrcAddr, unsigned short port)
 {
-    int  uSock = INVALID_SOCKET;
+    int uSock = INVALID_SOCKET;
     struct sockaddr_in srcAddr;
     unsigned long bindaddr = INADDR_NONE;
 
@@ -580,13 +545,11 @@ PRIVATE int createIcmpSocket(char *pSrcAddr, unsigned short port)
     srcAddr.sin_addr.s_addr = bindaddr;
 #endif
 
-    if ((uSock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP)) <= 0)
-    {
+    if ((uSock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP)) <= 0) {
         perror("create icmp socket");
         uSock = INVALID_SOCKET;
     }
-    if (bind(uSock, (struct sockaddr *)&srcAddr, sizeof(srcAddr)) < 0)
-    {
+    if (bind(uSock, (struct sockaddr *) &srcAddr, sizeof(srcAddr)) < 0) {
         closesocket(uSock);
         uSock = INVALID_SOCKET;
         perror("udp bind error");
@@ -598,20 +561,18 @@ PRIVATE unsigned short calChecksum(unsigned short *buff, int size)
 {
     unsigned int checksum = 0;
 
-    while (size > 1)
-    {
+    while (size > 1) {
         checksum += *buff++;
         size -= 2;
     }
 
-    if (size == 1)
-    {
-        checksum += *(unsigned char*)buff;
+    if (size == 1) {
+        checksum += *(unsigned char *) buff;
     }
 
     checksum = (checksum >> 16) + (checksum & 0xffff);
     checksum += (checksum >> 16);
-    return (unsigned short)~checksum;
+    return (unsigned short) ~checksum;
 }
 
 PRIVATE void initIcmpPackage(IcmpHdr_t *pIcmpHdr, unsigned short seq)
@@ -621,18 +582,18 @@ PRIVATE void initIcmpPackage(IcmpHdr_t *pIcmpHdr, unsigned short seq)
 #if 0
     pIcmpHdr->id = (unsigned short)GetCurrentProcessId();
 #else
-    pIcmpHdr->id = (unsigned short)getpid();
+    pIcmpHdr->id = (unsigned short) getpid();
 #endif
     pIcmpHdr->checksum = 0;
     pIcmpHdr->seq = seq;
-    pIcmpHdr->checksum = calChecksum((unsigned short *)pIcmpHdr, sizeof(IcmpHdr_t));
+    pIcmpHdr->checksum = calChecksum((unsigned short *) pIcmpHdr, sizeof(IcmpHdr_t));
 }
 
 PUBLIC int Ping(char *pLocalAddr,
-    char *pRemoteAddr,
-    int totalTime/*seconds*/,
-    int *pSendTimes,
-    int *pRecvTimes)
+                char *pRemoteAddr,
+                int totalTime /*seconds*/,
+                int *pSendTimes,
+                int *pRecvTimes)
 {
     int ret = 0;
     int sRawSocket = INVALID_SOCKET;
@@ -649,71 +610,67 @@ PUBLIC int Ping(char *pLocalAddr,
     int sendTimes = 0;
     int recvTimes = 0;
 
-    if ((NULL == pRemoteAddr)
-        || (NULL == pSendTimes)
-        || (NULL == pRecvTimes))
-    {
+    if ((NULL == pRemoteAddr) || (NULL == pSendTimes) || (NULL == pRecvTimes)) {
         return -1;
     }
     *pSendTimes = 0;
     *pRecvTimes = 0;
     sRawSocket = createIcmpSocket(pLocalAddr, 0);
-    if (INVALID_SOCKET == sRawSocket)
-    {
+    if (INVALID_SOCKET == sRawSocket) {
         return -2;
     }
 
 #ifdef WIN32
     {
         int timeOut = 1000;
-        setsockopt(sRawSocket, SOL_SOCKET, SO_RCVTIMEO, (char*)&timeOut, sizeof(int));
+        setsockopt(sRawSocket, SOL_SOCKET, SO_RCVTIMEO, (char *) &timeOut, sizeof(int));
     }
 #else
     {
         struct timeval timeOut;
         timeOut.tv_sec = 1;
         timeOut.tv_usec = 0;
-        setsockopt(sRawSocket, SOL_SOCKET, SO_RCVTIMEO,
-            (void *)&timeOut, sizeof(struct timeval));
+        setsockopt(sRawSocket, SOL_SOCKET, SO_RCVTIMEO, (void *) &timeOut, sizeof(struct timeval));
     }
 #endif
 
-    InitSocketAddr((&dstAddr),
-        AF_INET,
-        0,
-        inet_addr(pRemoteAddr));
+    InitSocketAddr((&dstAddr), AF_INET, 0, inet_addr(pRemoteAddr));
     gettimeofday(&beginTimeval, NULL);
-    do
-    {
+    do {
         initIcmpPackage(&sendIcmp, nSeq);
         nSeq++;
-        ret = sendto(sRawSocket, &sendIcmp, sizeof(IcmpHdr_t), 0,
-            (struct sockaddr *)&dstAddr, sizeof(struct sockaddr_in));
-        if (-1 == ret)
-        {
+        ret = sendto(sRawSocket,
+                     &sendIcmp,
+                     sizeof(IcmpHdr_t),
+                     0,
+                     (struct sockaddr *) &dstAddr,
+                     sizeof(struct sockaddr_in));
+        if (-1 == ret) {
             DebugPrint("sendto fail: %d\r\n", GetLastError());
             goto retry;
         }
         sendTimes++;
-        ret = recvfrom(sRawSocket, recvBuf, sizeof(recvBuf), 0,
-            (struct sockaddr *)&srcAddr, &addrLen);
-        if ((-1 == ret)
-            || (ret < sizeof(IcmpHdr_t)+sizeof(IpHdr_t)))
-        {
+        ret = recvfrom(sRawSocket,
+                       recvBuf,
+                       sizeof(recvBuf),
+                       0,
+                       (struct sockaddr *) &srcAddr,
+                       &addrLen);
+        if ((-1 == ret) || (ret < sizeof(IcmpHdr_t) + sizeof(IpHdr_t))) {
             DebugPrint("recvfrom fail: %d\r\n", GetLastError());
             goto retry;
         }
 
-        pRecvIcmp = (IcmpHdr_t *)(recvBuf + sizeof(IpHdr_t));
-        if ((pRecvIcmp->type != 0)
-            || (pRecvIcmp->id != sendIcmp.id))
-        {
+        pRecvIcmp = (IcmpHdr_t *) (recvBuf + sizeof(IpHdr_t));
+        if ((pRecvIcmp->type != 0) || (pRecvIcmp->id != sendIcmp.id)) {
             DebugPrint("type[%u] id[%u][%u]\r\n", pRecvIcmp->type, pRecvIcmp->id, sendIcmp.id);
             goto retry;
         }
         recvTimes++;
         DebugPrint("%d bytes from %s,icmp_seq=%d\r\n",
-            ret, inet_ntoa(srcAddr.sin_addr), pRecvIcmp->seq);
+                   ret,
+                   inet_ntoa(srcAddr.sin_addr),
+                   pRecvIcmp->seq);
         SLEEP_MSEC(900);
 
     retry:
@@ -731,13 +688,8 @@ PUBLIC int UdpSendTo(int fd, void *pBuf, int len, int flags, char *dstIp, unsign
     int ret = 0;
     struct sockaddr_in dstAddr;
 
-    InitSocketAddr((&dstAddr),AF_INET,port,inet_addr(dstIp));
-    ret = sendto(fd,
-        pBuf,
-        len,
-        0,
-        (struct sockaddr *)&dstAddr,
-        sizeof(struct sockaddr_in));
+    InitSocketAddr((&dstAddr), AF_INET, port, inet_addr(dstIp));
+    ret = sendto(fd, pBuf, len, 0, (struct sockaddr *) &dstAddr, sizeof(struct sockaddr_in));
     return ret;
 }
 
@@ -761,7 +713,7 @@ PUBLIC int TcpRecv(int fd, void *pBuf, int bufsize, int flags)
     return recv(fd, pBuf, bufsize, flags);
 }
 
-PUBLIC int MyAccept(int fd, void *addr,int *addrlen)
+PUBLIC int MyAccept(int fd, void *addr, int *addrlen)
 {
     return accept(fd, addr, addrlen);
 }
