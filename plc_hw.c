@@ -238,7 +238,6 @@ void plc_dio_get(uint16_t i)
 	default:
 		break;
   }
-	return 0;
 }
 
 void plc_dio_set(uint16_t i)
