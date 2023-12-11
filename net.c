@@ -6,7 +6,7 @@
 #include "net.h"
 
 #ifdef WIN32
-#include <mstcpip.h>
+// #include <mstcpip.h>
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>

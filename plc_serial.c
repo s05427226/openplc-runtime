@@ -97,7 +97,7 @@ int dbg_serial_read(unsigned char *d, unsigned short n)
 /* This function is used to setup the debug serial port at the device reset. */
 void dbg_serial_init(void)
 {
-    g_fd = CreateTcpSvrSocket("127.0.0.1", 6666);
+    g_fd = CreateTcpSvrSocket("192.168.1.200", 6666);
     if(g_fd)
     {
         printf("create socket on 6666 success.\n");
