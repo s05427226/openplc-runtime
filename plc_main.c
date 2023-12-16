@@ -53,18 +53,11 @@ const char plc_hw_err_msg[] = "PLC hardware is damaged!!!";
 
 extern plc_app_abi_t *__entry();
 
-plc_app_abi_t * __attribute__((weak))__entry(void)
-{
-    printf("just for compile\n");
-    return NULL;
-}
 
 int main()
 {
     PLC_DISABLE_INTERRUPTS();
     setbuf(stdout, NULL);
-
-    printf("hello world...123\n");
 
     plc_app_default_init();
     plc_wait_tmr_init();
@@ -99,7 +92,6 @@ int main()
         }
         if (plc_app_is_valid())
         {
-            printf("hello plc...\n");
             //App code is OK, do cstartup
             plc_app_cstratup();
             //Check plc io locations

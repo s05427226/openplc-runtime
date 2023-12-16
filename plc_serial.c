@@ -100,7 +100,7 @@ void dbg_srv_init(void)
     g_fd = CreateTcpSvrSocket(NULL, 6666);
     if(g_fd)
     {
-        printf("create socket on 6666 success.\n");
+        printf("Create socket on 6666 success.\n");
     }
 }
 
