@@ -95,9 +95,9 @@ int dbg_serial_read(unsigned char *d, unsigned short n)
 
 /*****************************************************************************/
 /* This function is used to setup the debug serial port at the device reset. */
-void dbg_serial_init(void)
+void dbg_srv_init(void)
 {
-    g_fd = CreateTcpSvrSocket("192.168.1.200", 6666);
+    g_fd = CreateTcpSvrSocket(NULL, 6666);
     if(g_fd)
     {
         printf("create socket on 6666 success.\n");
@@ -106,7 +106,7 @@ void dbg_serial_init(void)
 
 /*---------------------------------------------------------------------------*/
 /* This function is used to write data to usart_tx_buf. */
-int dbg_serial_write(unsigned char *d, unsigned short n)
+int dbg_srv_write(unsigned char *d, unsigned short n)
 {
     int res = 0;
     PLC_DISABLE_INTERRUPTS();
@@ -119,7 +119,7 @@ int dbg_serial_write(unsigned char *d, unsigned short n)
 }
 
 /* This function is used to read data from usart_rx_buf. */
-int dbg_serial_read(unsigned char *d, unsigned short n)
+int dbg_srv_read(unsigned char *d, unsigned short n)
 {
     int res = 0;
     PLC_DISABLE_INTERRUPTS();

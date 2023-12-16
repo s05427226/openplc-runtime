@@ -717,3 +717,8 @@ PUBLIC int MyAccept(int fd, void *addr, int *addrlen)
 {
     return accept(fd, addr, addrlen);
 }
+
+int MyCloseSocket(int fd)
+{
+    return closesocket(fd);
+}

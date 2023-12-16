@@ -90,6 +90,7 @@ PUBLIC int UdpRecv(int fd, void *pBuf, int bufsize, int flags);
 PUBLIC int TcpRecv(int fd, void *pBuf, int bufsize, int flags);
 
 PUBLIC int MyAccept(int fd, void *addr, int *addrlen);
+PUBLIC int MyCloseSocket(int fd);
 
 #ifdef __cplusplus
 }
