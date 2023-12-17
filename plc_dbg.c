@@ -84,7 +84,7 @@ void dbg_handler(void)
             }
             break;
 
-        case PUT_ACK: {
+        case PUT_ACK:
             PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
 
             if (plc_dbg_ctrl.tmp_len) {
@@ -96,7 +96,7 @@ void dbg_handler(void)
             } else {
                 plc_dbg_ctrl.state = PARSE_CMD;
             }
-        } break;
+            break;
 
         case PARSE_CMD:
             PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);

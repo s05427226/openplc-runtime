@@ -12,7 +12,7 @@
 #define PLC_DIAG_ERR_DEADLINE 0x020  //Deadline violation detected
 #define PLC_DIAG_ERR_INVALID  0x040  //App code check error
 #define PLC_DIAG_ERR_LOCATION 0x080  //location check efrror
-#define PLC_DIAG_ERR_HW_OTHER 0x100  //Faailed HW
+#define PLC_DIAG_ERR_HW_OTHER 0x100  //Failed HW
 
 extern volatile uint32_t plc_diag_status;
 
