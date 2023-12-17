@@ -1,14 +1,5 @@
-/*
- * Copyright (c) 2006-2021, RT-Thread Development Team
- *
- * SPDX-License-Identifier: Apache-2.0
- *
- * Change Logs:
- * Date           Author       Notes
- * 2022-04-03     s0542       the first version
- */
-#ifndef APPLICATIONS_PLC_DIAG_H_
-#define APPLICATIONS_PLC_DIAG_H_
+#ifndef _PLC_DIAG_H_
+#define _PLC_DIAG_H_
 
 #define PLC_DIAG_ERR_HSE 0x001
 #define PLC_DIAG_ERR_LSE 0x002
@@ -25,4 +16,4 @@
 
 extern volatile uint32_t plc_diag_status;
 
-#endif /* APPLICATIONS_PLC_DIAG_H_ */
+#endif /* _PLC_DIAG_H_ */

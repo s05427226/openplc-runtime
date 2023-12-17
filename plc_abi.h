@@ -1,14 +1,5 @@
-/*
- * Copyright (c) 2006-2021, RT-Thread Development Team
- *
- * SPDX-License-Identifier: Apache-2.0
- *
- * Change Logs:
- * Date           Author       Notes
- * 2022-04-03     s0542       the first version
- */
-#ifndef APPLICATIONS_PLC_ABI_H_
-#define APPLICATIONS_PLC_ABI_H_
+#ifndef _PLC_ABI_H_
+#define _PLC_ABI_H_
 
 #include <stdbool.h>
 #include <iec_types_all.h>
@@ -130,4 +121,4 @@ extern plc_app_abi_t * plc_curr_app;
 #define LOG_DEBUG 3
 
 
-#endif /* APPLICATIONS_PLC_ABI_H_ */
+#endif /* _PLC_ABI_H_ */

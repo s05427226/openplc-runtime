@@ -1,7 +1,3 @@
-/*
- * Copyright Nucleron R&D LLC 2016
- */
-
 #ifndef _PLC_CONFIG_H_
 #define _PLC_CONFIG_H_
 

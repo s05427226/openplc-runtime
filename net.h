@@ -1,22 +1,5 @@
-#ifndef __NET_H__
-#define __NET_H__
-
-#ifdef WIN32
-/*
-    Use PUBLIC on function declarations and definitions (*.c and *.h).
-    */
-#define PUBLIC __declspec(dllexport)
-#define PUBLIC_DATA __declspec(dllexport)
-#define PRIVATE static
-#else
-#define PUBLIC __attribute__((visibility("default")))
-#define PUBLIC_DATA extern
-#define PRIVATE static
-#endif
-
-#ifndef INVALID_SOCKET
-#define INVALID_SOCKET (-1)
-#endif
+#ifndef _NET_H_
+#define _NET_H_
 
 #ifdef WIN32
 #else

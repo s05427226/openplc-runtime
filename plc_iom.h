@@ -1,14 +1,5 @@
-/*
- * Copyright (c) 2006-2021, RT-Thread Development Team
- *
- * SPDX-License-Identifier: Apache-2.0
- *
- * Change Logs:
- * Date           Author       Notes
- * 2022-04-03     s0542       the first version
- */
-#ifndef APPLICATIONS_PLC_IOM_H_
-#define APPLICATIONS_PLC_IOM_H_
+#ifndef _PLC_IOM_H_
+#define _PLC_IOM_H_
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -125,4 +116,4 @@ extern const char     plc_iom_err_sz[];
 #define PLC_LOG_ERR_SZ() plc_curr_app->log_msg_post(LOG_CRITICAL, (char *)(plc_iom_err_sz), plc_iom_err_sz_sz)
 #define PLC_LOG_DBG(level, a, len)  plc_curr_app->log_msg_post(level, (char *)(a), len)
 
-#endif /* APPLICATIONS_PLC_IOM_H_ */
+#endif /* _PLC_IOM_H_ */
