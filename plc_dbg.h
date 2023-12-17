@@ -38,6 +38,10 @@ extern void dbg_srv_init(void);
 
 #define GET_RTC_DATA 21
 
+#define SET_DOWNLOAD_DATA  22
+#define SET_DOWNLOAD_CHECKSUM  23
+#define SET_DOWNLOAD_BLOCK  24
+
 //Commands
 #define DBG_CMD_START 0x61
 #define DBG_CMD_STOP 0x62
@@ -55,6 +59,15 @@ extern void dbg_srv_init(void);
 #define DBG_CMD_IDLE 0x6a
 
 #define DBG_CMD_SET_RTC 0x6b
+
+#define DBG_CMD_DOWNLOAD  					0x70
+#define DBG_CMD_DOWNLOAD_CHECKSUM  			0x71
+#define DBG_CMD_DOWNLOAD_BLOCKNUM  			0x72
+#define DBG_CMD_DOWNLOAD_STATUS	   			0x73
+
+#define DONWLOAD_NONE						0x00
+#define DOWNLOAD_COMPLETE					0x55
+#define DOWNLOAD_ERROR						0xaa
 
 //Timer threshold
 #define PLC_DBG_TIMER_THR 500
@@ -126,6 +139,14 @@ typedef struct
     tr_vars_t tr;
     tr_buf_t tr_buf;
 } plc_dbg_proto_t;
+
+#pragma pack(1)
+typedef struct
+{
+    uint32_t   block;
+    uint64_t   pgbuf;
+} plc_programmer_t;
+#pragma pack()
 
 #define PLC_STATE_STOPED 0x55
 #define PLC_STATE_STARTED 0xAA

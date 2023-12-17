@@ -11,8 +11,16 @@
 #include <plc_rtc.h>
 #include <plc_wait_tmr.h>
 
+extern const plc_app_abi_t plc_app_default;
+
 //====================================================================================
 plc_dbg_proto_t plc_dbg_ctrl = {.state = GET_CMD};
+
+plc_programmer_t plc_programmer = {.block = 0, .pgbuf = 0};
+
+uint64_t g_uiCheckSum = 0;
+uint64_t g_uiBlocknum = 0;
+uint32_t g_uiDownloadStatus = DONWLOAD_NONE;
 
 void dbg_init(void)
 {
@@ -107,6 +115,50 @@ void dbg_handler(void)
                 plc_dbg_ctrl.state = GET_CMD;
                 break;
 
+            case DBG_CMD_DOWNLOAD:
+                plc_dbg_ctrl.state = SET_DOWNLOAD_DATA;
+                plc_dbg_ctrl.tmp_len = sizeof(plc_programmer_t);
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_programmer;
+                //plc_app_stop();
+                break;
+
+            case DBG_CMD_DOWNLOAD_BLOCKNUM:
+                plc_dbg_ctrl.state = SET_DOWNLOAD_BLOCK;
+                plc_dbg_ctrl.tmp_len = sizeof(g_uiBlocknum);
+                plc_dbg_ctrl.tmp = (uint8_t *) &g_uiBlocknum;
+                break;
+
+            case DBG_CMD_DOWNLOAD_CHECKSUM:
+                plc_dbg_ctrl.state = SET_DOWNLOAD_CHECKSUM;
+                plc_dbg_ctrl.tmp_len = sizeof(g_uiCheckSum);
+                plc_dbg_ctrl.tmp = (uint8_t *) &g_uiCheckSum;
+                break;
+
+            case DBG_CMD_DOWNLOAD_STATUS:
+                plc_dbg_ctrl.state = PUT_LC_LEN;
+
+                if (plc_app_is_valid()) {
+                    g_uiDownloadStatus = DOWNLOAD_COMPLETE;
+                    plc_curr_app = ((plc_app_abi_t *) PLC_APP_BASE);
+                    plc_app_cstratup();
+                    if (plc_iom_check_and_sort()) {
+                        plc_dbg_mode = true;
+                        plc_app_start();
+                    } else {
+                        //while(1);
+                    }
+                } else {
+                    plc_curr_app = (plc_app_abi_t *) &plc_app_default;
+                    g_uiDownloadStatus = DOWNLOAD_ERROR;
+                }
+
+                plc_dbg_ctrl.tmp_len = 4;
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
+                //Than Transfer 32 bytes of data
+                plc_dbg_ctrl.data_len = sizeof(g_uiDownloadStatus);
+                plc_dbg_ctrl.data = (uint8_t *) &g_uiDownloadStatus;
+                break;
+
             case DBG_CMD_RESET:
                 //Enter dbg mode if not there
                 plc_dbg_mode = true;
@@ -195,6 +247,67 @@ void dbg_handler(void)
                 new_time.tm_sec = plc_dbg_ctrl.tr.set_rtc.sec;
                 plc_rtc_dt_set(&new_time);
 
+                plc_dbg_ctrl.state = GET_CMD;
+            }
+            break;
+
+        case SET_DOWNLOAD_DATA:
+            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+            if (plc_dbg_ctrl.tmp_len) {
+                //Must read before timeout!
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if(read_res <= 0)
+                    return;
+
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                if (plc_programmer.block < (PLC_APP_BYTESIZE / PLC_FLASH_WRITE_UNIT)) {
+                    //Flash the data here
+                    PLC_WRITE_FLASH((PLC_APP_BASE
+                                     + (plc_programmer.block) * sizeof(plc_programmer.pgbuf)),
+                                    (uint32_t *) &plc_programmer.pgbuf,
+                                    sizeof(plc_programmer.pgbuf));
+                }
+
+                plc_dbg_ctrl.state = GET_CMD;
+            }
+            break;
+
+        case SET_DOWNLOAD_BLOCK:
+            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+            if (plc_dbg_ctrl.tmp_len) {
+                //Must read before timeout!
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if(read_res <= 0)
+                    return;
+
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                //Flash the data here
+                PLC_ERASE_FLASH(PLC_APP_BASE, g_uiBlocknum * 8);
+                PLC_WRITE_ADDITION(PLC_BLOCKNUM_BASE, (uint32_t *) &g_uiBlocknum);
+                plc_dbg_ctrl.state = GET_CMD;
+            }
+            break;
+
+        case SET_DOWNLOAD_CHECKSUM:
+            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+            if (plc_dbg_ctrl.tmp_len) {
+                //Must read before timeout!
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if(read_res <= 0)
+                    return;
+
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                //Flash the data here
+                PLC_WRITE_ADDITION(PLC_APP_CHECKSUM_BASE, (uint32_t *) &g_uiCheckSum);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
