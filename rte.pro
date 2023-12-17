@@ -22,7 +22,6 @@ HEADERS += \
     plc_config.h \
     plc_dbg.h \
     plc_diag.h \
-    plc_glue_dbg.h \
     plc_hw.h \
     plc_iom.h \
     plc_rtc.h \
@@ -37,8 +36,6 @@ SOURCES += \
     plc_backup.c \
     plc_dbg.c \
     plc_diag.c \
-    plc_glue_dbg.c \
-    plc_glue_rte.c \
     plc_hw.c \
     plc_iom.c \
     plc_iom_reg.c \
