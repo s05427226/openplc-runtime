@@ -123,6 +123,6 @@ extern const char     plc_iom_err_sz[];
 #define PLC_LOG_ERROR(a) plc_curr_app->log_msg_post(LOG_CRITICAL, (char *)(a), sizeof(a))
 #define PLC_LOG_WARN(a)  plc_curr_app->log_msg_post(LOG_WARNING,  (char *)(a), sizeof(a))
 #define PLC_LOG_ERR_SZ() plc_curr_app->log_msg_post(LOG_CRITICAL, (char *)(plc_iom_err_sz), plc_iom_err_sz_sz)
-#define PLC_LOG_DBG(level, a, len)   LogMessage(level, (char *)(a), len)
+#define PLC_LOG_DBG(level, a, len)  plc_curr_app->log_msg_post(level, (char *)(a), len)
 
 #endif /* APPLICATIONS_PLC_IOM_H_ */

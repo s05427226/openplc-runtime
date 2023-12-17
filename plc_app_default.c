@@ -11,7 +11,7 @@
 
 #include <iec_types_all.h>
 
-
+#include <plc_config.h>
 #include <plc_app_default.h>
 #include <plc_tick.h>
 #include <plc_rtc.h>
@@ -95,7 +95,7 @@ typedef struct
    | counter | Index  | */
 static uint64_t LogCursor[LOG_LEVELS] LOG_BUFFER_ATTRS = {0x0, 0x0, 0x0, 0x0};
 
-void ResetLogCount(void)
+static void ResetLogCount(void)
 {
     uint8_t level;
     for(level=0; level<LOG_LEVELS; level++)
@@ -105,7 +105,7 @@ void ResetLogCount(void)
 }
 
 /* Store one log message of give size */
-int LogMessage(uint8_t level, char* buf, uint32_t size)
+static int LogMessage(uint8_t level, char* buf, uint32_t size)
 {
     if (size < LOG_BUFFER_SIZE - sizeof(mTail))
     {
@@ -147,13 +147,13 @@ int LogMessage(uint8_t level, char* buf, uint32_t size)
     return 0;
 }
 
-uint32_t GetLogCount(uint8_t level)
+static uint32_t GetLogCount(uint8_t level)
 {
     return (uint64_t)LogCursor[level] >> 32;
 }
 
 /* Return message size and content */
-uint32_t GetLogMessage(uint8_t level, uint32_t msgidx, char* buf, uint32_t max_size, uint32_t* tick, uint32_t* tv_sec, uint32_t* tv_nsec)
+static uint32_t GetLogMessage(uint8_t level, uint32_t msgidx, char* buf, uint32_t max_size, uint32_t* tick, uint32_t* tv_sec, uint32_t* tv_nsec)
 {
     uint64_t cursor = LogCursor[level];
     if (cursor)
@@ -198,7 +198,7 @@ void plc_app_default_init(void)
     }
 }
 
-int startPLC(int argc, char **argv)
+static int startPLC(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
@@ -209,43 +209,48 @@ int startPLC(int argc, char **argv)
 
     return 0;
 }
-int stopPLC()
+
+static int stopPLC()
 {
     return 0;
 }
-void runPLC(void)
+
+static void runPLC(void)
 {
     return;
 }
 
-void resumeDebug(void)
+static void resumeDebug(void)
 {
     return;
 }
-void suspendDebug(int disable)
+
+static void suspendDebug(int disable)
 {
     (void)disable;
     return;
 }
 
-void FreeDebugData(void)
+static void FreeDebugData(void)
 {
     return;
 }
 
-const uint32_t default_len = 0;
-int GetDebugData(unsigned long *tick, unsigned long *size, void **buffer)
+static const uint32_t default_len = 0;
+static int GetDebugData(unsigned long *tick, unsigned long *size, void **buffer)
 {
     *tick = 0;
     *size = 0;
     *buffer = (void *)&default_len;
     return 0;
 }
-void ResetDebugVariables(void)
+
+static void ResetDebugVariables(void)
 {
     return;
 }
-void RegisterDebugVariable(int idx, void* force)
+
+static void RegisterDebugVariable(int idx, void* force)
 {
     (void)idx;
     (void)force;
@@ -274,3 +279,170 @@ const plc_app_abi_t plc_app_default =
     .log_cnt_reset = ResetLogCount,
     .log_msg_post  = LogMessage
 };
+
+static bool plc_check_code(uint32_t * addr)
+{
+    return true;
+}
+
+#define PLC_CHECK_CODE(addr) \
+    do{ \
+        if (!plc_check_code((uint32_t *)addr)) \
+        { \
+            return false; \
+        } \
+    }while (0)
+
+bool plc_app_is_valid(void)
+{
+    uint8_t i;
+    bool is_correct = true;
+    //Check stack
+
+    //Check that header was written
+    if (PLC_APP->log_cnt_reset == (void (*)(void))0xffffffff)
+    {
+        return false;
+    }
+
+    //Check that app was written
+    /*for (i=0; i<32; i++)
+    {
+        uint8_t tmp;
+        tmp = PLC_APP->check_id[i];
+
+        if (PLC_APP->id[i] != tmp)
+        {
+            return false;
+        }
+        //Did we finish app write?
+        if (tmp != 0xff)
+        {
+            is_correct = true;
+        }
+    }*/
+
+    //Check data section
+    if (PLC_APP->data_end > PLC_APP->bss_end)
+    {
+        return false;
+    }
+    if (PLC_APP->data_start > PLC_APP->data_end)
+    {
+        return false;
+    }
+    //Check pa section
+    PLC_CHECK_CODE(PLC_APP->pa_start);
+    PLC_CHECK_CODE(PLC_APP->pa_end);
+    if (PLC_APP->pa_end < PLC_APP->pa_start)
+    {
+        return false;
+    }
+    //Check ia section
+    PLC_CHECK_CODE(PLC_APP->ia_start);
+    PLC_CHECK_CODE(PLC_APP->ia_end);
+    if (PLC_APP->ia_end < PLC_APP->ia_start)
+    {
+        return false;
+    }
+    //Check fia section
+    PLC_CHECK_CODE(PLC_APP->fia_start);
+    PLC_CHECK_CODE(PLC_APP->fia_end);
+    if (PLC_APP->fia_end < PLC_APP->fia_start)
+    {
+        return false;
+    }
+    //HW ID
+//    if (PLC_APP->hw_id != PLC_HW_ID)
+//    {
+//        return false;
+//    }
+//    //Check RTE version compatibility
+//    if (PLC_APP->rte_ver_major != PLC_RTE_VER_MAJOR)
+//    {
+//        return false;
+//    }
+//    if (PLC_APP->rte_ver_minor > PLC_RTE_VER_MINOR)
+//    {
+//        return false;
+//    }
+//    if (PLC_APP->rte_ver_patch > PLC_RTE_VER_PATCH)
+//    {
+//        return false;
+//    }
+    //Check PLC application ABI
+//    PLC_CHECK_CODE(PLC_APP->start);
+    PLC_CHECK_CODE(PLC_APP->stop);
+    PLC_CHECK_CODE(PLC_APP->run);
+
+    PLC_CHECK_CODE(PLC_APP->dbg_resume);
+    PLC_CHECK_CODE(PLC_APP->dbg_suspend);
+
+    PLC_CHECK_CODE(PLC_APP->dbg_data_get);
+    PLC_CHECK_CODE(PLC_APP->dbg_data_free);
+
+    PLC_CHECK_CODE(PLC_APP->dbg_vars_reset);
+    PLC_CHECK_CODE(PLC_APP->dbg_var_register);
+
+    PLC_CHECK_CODE(PLC_APP->log_cnt_get);
+    PLC_CHECK_CODE(PLC_APP->log_msg_get);
+    PLC_CHECK_CODE(PLC_APP->log_cnt_reset);
+
+    //Check plc IO manager interface
+    /*if (PLC_APP->l_tab < (plc_loc_tbl_t *)PLC_APP->data_start)
+    {
+        return false;
+    }
+    if (PLC_APP->l_tab > (plc_loc_tbl_t *)PLC_APP->bss_end)
+    {
+        return false;
+    }
+
+    if (PLC_APP->w_tab < PLC_APP->data_start)
+    {
+        return false;
+    }
+    if (PLC_APP->w_tab > PLC_APP->bss_end)
+    {
+        return false;
+    }*/
+    ///TODO: Add with CRC check
+    return is_correct;
+}
+
+void plc_app_cstratup(void)
+{
+    volatile uint32_t *src, *dst, *end;
+    app_fp_t *func, *func_end;
+    //Init .data
+    dst = PLC_APP->data_start;
+    end = PLC_APP->data_end;
+    src = PLC_APP->data_loadaddr;
+    while (dst < end)
+    {
+        *dst++ = *src++;
+    }
+    //Init .bss
+    end = PLC_APP->bss_end;
+    while (dst < end)
+    {
+        *dst++ = 0;
+    }
+    // Constructors
+    // .preinit_array
+    func = PLC_APP->pa_start;
+    func_end = PLC_APP->pa_end;
+    while (func < func_end)
+    {
+        (*func)();
+        func++;
+    }
+    // .init_array
+    func = PLC_APP->ia_start;
+    func_end = PLC_APP->ia_end;
+    while (func < func_end)
+    {
+        (*func)();
+        func++;
+    }
+}
