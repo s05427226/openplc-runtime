@@ -7,6 +7,7 @@
 
 #include <plc_backup.h>
 #include <plc_dbg.h>
+#include <plc_flash.h>
 #include <plc_hw.h>
 #include <plc_rtc.h>
 #include <plc_wait_tmr.h>
@@ -139,7 +140,7 @@ void dbg_handler(void)
 
                 if (plc_app_is_valid()) {
                     g_uiDownloadStatus = DOWNLOAD_COMPLETE;
-                    plc_curr_app = ((plc_app_abi_t *) PLC_APP_BASE);
+                    plc_curr_app = (plc_app_abi_t *) getEntry();
                     plc_app_cstratup();
                     if (plc_iom_check_and_sort()) {
                         plc_dbg_mode = true;
@@ -257,19 +258,14 @@ void dbg_handler(void)
             if (plc_dbg_ctrl.tmp_len) {
                 //Must read before timeout!
                 int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
-                if(read_res <= 0)
+                if (read_res <= 0)
                     return;
 
                 plc_dbg_ctrl.tmp += read_res;
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
-                if (plc_programmer.block < (PLC_APP_BYTESIZE / PLC_FLASH_WRITE_UNIT)) {
-                    //Flash the data here
-                    PLC_WRITE_FLASH((PLC_APP_BASE
-                                     + (plc_programmer.block) * sizeof(plc_programmer.pgbuf)),
-                                    (uint32_t *) &plc_programmer.pgbuf,
-                                    sizeof(plc_programmer.pgbuf));
-                }
+                //Flash the data here
+                PLC_WRITE_FLASH((uint32_t *) &plc_programmer.pgbuf, sizeof(plc_programmer.pgbuf));
 
                 plc_dbg_ctrl.state = GET_CMD;
             }
@@ -281,15 +277,14 @@ void dbg_handler(void)
             if (plc_dbg_ctrl.tmp_len) {
                 //Must read before timeout!
                 int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
-                if(read_res <= 0)
+                if (read_res <= 0)
                     return;
 
                 plc_dbg_ctrl.tmp += read_res;
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                PLC_ERASE_FLASH(PLC_APP_BASE, g_uiBlocknum * 8);
-                PLC_WRITE_ADDITION(PLC_BLOCKNUM_BASE, (uint32_t *) &g_uiBlocknum);
+                PLC_WRITE_ADDITION((uint32_t *) &g_uiBlocknum);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
@@ -300,14 +295,14 @@ void dbg_handler(void)
             if (plc_dbg_ctrl.tmp_len) {
                 //Must read before timeout!
                 int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
-                if(read_res <= 0)
+                if (read_res <= 0)
                     return;
 
                 plc_dbg_ctrl.tmp += read_res;
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                PLC_WRITE_ADDITION(PLC_APP_CHECKSUM_BASE, (uint32_t *) &g_uiCheckSum);
+                PLC_WRITE_ADDITION((uint32_t *) &g_uiCheckSum);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;

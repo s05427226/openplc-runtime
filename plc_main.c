@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <unistd.h>
+
 #include <iec_types_all.h>
 
 #include <plc_config.h>
@@ -41,8 +42,7 @@ const char plc_hw_err_msg[] = "PLC hardware is damaged!!!";
 #define PLC_RESET_HOOK() do{}while(0)
 #endif
 
-extern plc_app_abi_t *__entry();
-
+extern void *getEntry();
 
 int main()
 {
@@ -76,7 +76,7 @@ int main()
 
         PLC_APP = (plc_app_abi_t *)&plc_app_default;
         {
-            plc_app_abi_t *tmp = __entry();
+            plc_app_abi_t *tmp = (plc_app_abi_t *) getEntry();
             if(tmp)
                 PLC_APP = tmp;
         }
