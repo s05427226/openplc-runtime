@@ -1,9 +1,11 @@
-QT -= core
+include (rte.pri)
 
-QMAKE_CFLAGS += -std=c99
 # You can make your code fail to compile if it uses deprecated APIs.
 # In order to do so, uncomment the following line.
 #DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000    # disables all the APIs deprecated before Qt 6.0.0
+
+DESTDIR = $$RTE_APP_PATH
+TARGET = plc-rte
 
 HEADERS += \
     dbnc_flt.h \
@@ -46,6 +48,3 @@ SOURCES += \
     plc_wait_tmr.c
 
 INCLUDEPATH += lib/C
-
-LIBS += D:\Qt\Qt5.14.2\Tools\mingw730_32\i686-w64-mingw32\lib\libws2_32.a
-LIBS += -LE:\auto\pyqt5-beremiz\plc-rte -lexample
