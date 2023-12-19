@@ -2,6 +2,8 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <stdio.h>
+#include <unistd.h>
 #endif
 
 #ifndef WIN32
@@ -23,6 +25,7 @@ void *getEntry()
     }
 
     entry = dlsym(handle, "__entry");
+    char *error = NULL;
     if ((error = dlerror()) != NULL) {
         fprintf(stderr, "%s\n", error);
         return NULL;
