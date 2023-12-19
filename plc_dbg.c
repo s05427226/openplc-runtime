@@ -7,12 +7,17 @@
 
 #include <plc_backup.h>
 #include <plc_dbg.h>
-#include <plc_flash.h>
+#include <plc_file.h>
 #include <plc_hw.h>
 #include <plc_rtc.h>
 #include <plc_wait_tmr.h>
 
 extern const plc_app_abi_t plc_app_default;
+extern plc_app_abi_t *PLC_APP;
+
+extern bool plc_app_is_valid(void);
+extern void plc_app_cstratup(void);
+extern void *getEntry();
 
 //====================================================================================
 plc_dbg_proto_t plc_dbg_ctrl = {.state = GET_CMD};
@@ -120,7 +125,9 @@ void dbg_handler(void)
                 plc_dbg_ctrl.state = SET_DOWNLOAD_DATA;
                 plc_dbg_ctrl.tmp_len = sizeof(plc_programmer_t);
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_programmer;
-                //plc_app_stop();
+
+                if(plc_programmer.block == 0)
+                    plc_file_init();
                 break;
 
             case DBG_CMD_DOWNLOAD_BLOCKNUM:
@@ -138,15 +145,20 @@ void dbg_handler(void)
             case DBG_CMD_DOWNLOAD_STATUS:
                 plc_dbg_ctrl.state = PUT_LC_LEN;
 
-                if (plc_app_is_valid()) {
+                plc_file_deinit();
+
+                PLC_APP = (plc_app_abi_t *) getEntry();
+                if (PLC_APP && plc_app_is_valid()) {
                     g_uiDownloadStatus = DOWNLOAD_COMPLETE;
-                    plc_curr_app = (plc_app_abi_t *) getEntry();
+                    plc_curr_app = PLC_APP;
+                    plc_programmer.block = 0;
                     plc_app_cstratup();
                     if (plc_iom_check_and_sort()) {
                         plc_dbg_mode = true;
                         plc_app_start();
                     } else {
                         //while(1);
+                        plc_curr_app = (plc_app_abi_t *) &plc_app_default;
                     }
                 } else {
                     plc_curr_app = (plc_app_abi_t *) &plc_app_default;
@@ -265,7 +277,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                PLC_WRITE_FLASH((uint32_t *) &plc_programmer.pgbuf, sizeof(plc_programmer.pgbuf));
+                plc_write_file((uint32_t *) &plc_programmer.pgbuf, sizeof(plc_programmer.pgbuf));
 
                 plc_dbg_ctrl.state = GET_CMD;
             }
@@ -284,7 +296,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                PLC_WRITE_ADDITION((uint32_t *) &g_uiBlocknum);
+                plc_write_addition((uint32_t *) &g_uiBlocknum);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
@@ -302,7 +314,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                PLC_WRITE_ADDITION((uint32_t *) &g_uiCheckSum);
+                plc_write_addition((uint32_t *) &g_uiCheckSum);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;

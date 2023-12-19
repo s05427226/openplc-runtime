@@ -19,7 +19,7 @@
 bool plc_dbg_mode = false;
 unsigned char plc_state = PLC_STATE_STOPED;
 plc_app_abi_t *plc_curr_app = (plc_app_abi_t *)&plc_app_default;
-plc_app_abi_t *PLC_APP = (plc_app_abi_t *)0;
+plc_app_abi_t *PLC_APP = (plc_app_abi_t *)&plc_app_default;
 
 extern bool plc_app_is_valid(void);
 extern void plc_app_cstratup(void);
@@ -74,27 +74,30 @@ int main()
             plc_rtc_init((tm *)&default_date);
         }
 
-        PLC_APP = (plc_app_abi_t *)&plc_app_default;
+        plc_app_abi_t *tmp = (plc_app_abi_t *) getEntry();
+        if(tmp)
         {
-            plc_app_abi_t *tmp = (plc_app_abi_t *) getEntry();
-            if(tmp)
-                PLC_APP = tmp;
-        }
-        if (plc_app_is_valid())
-        {
-            //App code is OK, do cstartup
-            plc_app_cstratup();
-            //Check plc io locations
-            if (plc_iom_check_and_sort())
+            PLC_APP = tmp;
+            if (plc_app_is_valid())
             {
-                //Everything is OK may use app code
-                plc_curr_app = (plc_app_abi_t *)PLC_APP;
-                uint32_t a = (uint32_t)plc_curr_app->log_msg_post;
-                PLC_LOG_DBG(LOG_DEBUG, (char *)plc_start_msg, sizeof(plc_start_msg));
+                //App code is OK, do cstartup
+                plc_app_cstratup();
+                //Check plc io locations
+                if (plc_iom_check_and_sort())
+                {
+                    //Everything is OK may use app code
+                    plc_curr_app = (plc_app_abi_t *)PLC_APP;
+                    PLC_LOG_DBG(LOG_DEBUG, (char *)plc_start_msg, sizeof(plc_start_msg));
+                }
+                else
+                {
+                    plc_diag_status |= PLC_DIAG_ERR_LOCATION; //Message is allready posted!
+                }
             }
             else
             {
-                plc_diag_status |= PLC_DIAG_ERR_LOCATION; //Message is allready posted!
+                plc_diag_status |= PLC_DIAG_ERR_INVALID;
+                PLC_LOG_ERROR(plc_app_err_msg);
             }
         }
         else

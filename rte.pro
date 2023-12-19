@@ -24,7 +24,7 @@ HEADERS += \
     plc_config.h \
     plc_dbg.h \
     plc_diag.h \
-    plc_flash.h \
+    plc_file.h \
     plc_hw.h \
     plc_iom.h \
     plc_rtc.h \
@@ -40,7 +40,7 @@ SOURCES += \
     plc_backup.c \
     plc_dbg.c \
     plc_diag.c \
-    plc_flash.c \
+    plc_file.c \
     plc_hw.c \
     plc_iom.c \
     plc_iom_reg.c \

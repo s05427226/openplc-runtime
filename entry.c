@@ -4,36 +4,55 @@
 #include <dlfcn.h>
 #endif
 
+#ifndef WIN32
+void *handle = NULL;
+#else
+HINSTANCE handle = -1;
+#endif
+
 void *getEntry()
 {
-#ifndef WIN32
-    void *handle = dlopen("libexample.so", RTLD_LAZY);
-    void *abi = (void *)dlsym(handle, "__entry");
-    return abi;
-#else
-    HINSTANCE hDLL = LoadLibraryExA("example.dll", NULL, DONT_RESOLVE_DLL_REFERENCES);
+    void *(*entry)();
 
-    if (hDLL == NULL)
+#ifndef WIN32
+    handle = dlopen("example.so", RTLD_LAZY);
+    if(!handle)
     {
-        DWORD error = GetLastError();
-        LPVOID lpMsgBuf;
-        FormatMessage(
-            FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM,
-            NULL,
-            error,
-            MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-            (LPTSTR)&lpMsgBuf,
-            0, NULL);
-        printf("Failed to load library: %d\n", error, (LPCTSTR)lpMsgBuf);
-        LocalFree(lpMsgBuf);
-        return 1;
+        fprintf(stderr, "%s\n", dlerror());
+        return NULL;
     }
 
-    if (hDLL != NULL) {
-        void *abi = (void *)GetProcAddress(hDLL, "__entry");
-        return abi;
+    entry = dlsym(handle, "__entry");
+    if ((error = dlerror()) != NULL) {
+        fprintf(stderr, "%s\n", error);
+        return NULL;
+    }
+
+    return entry();
+#else
+    handle = LoadLibraryA("example.dll");
+
+    if (handle == NULL)
+    {
+        printf("Failed to load library: %ld\n", GetLastError());
+        return NULL;
+    }
+
+    if (handle != NULL) {
+        FARPROC fnProc = (void *)GetProcAddress(handle, "__entry");
+        if (fnProc != NULL)
+            return fnProc();
     }
 #endif
 
     return NULL;
+}
+
+void removeEntry()
+{
+#ifndef WIN32
+    dlclose(handle);
+#else
+    FreeLibrary(handle);
+#endif
 }
