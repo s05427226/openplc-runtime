@@ -27,6 +27,7 @@ plc_programmer_t plc_programmer = {.block = 0, .pgbuf = 0};
 uint64_t g_uiCheckSum = 0;
 uint64_t g_uiBlocknum = 0;
 uint32_t g_uiDownloadStatus = DONWLOAD_NONE;
+char g_md5[32] = {0, };
 
 void dbg_init(void)
 {
@@ -141,6 +142,11 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len = sizeof(g_uiCheckSum);
                 plc_dbg_ctrl.tmp = (uint8_t *) &g_uiCheckSum;
                 break;
+            case DBG_CMD_DOWNLOAD_MD5:
+                plc_dbg_ctrl.state = SET_DOWNLOAD_MD5;
+                plc_dbg_ctrl.tmp_len = sizeof(g_md5);
+                plc_dbg_ctrl.tmp = (uint8_t *)g_md5;
+                break;
 
             case DBG_CMD_DOWNLOAD_STATUS:
                 plc_dbg_ctrl.state = PUT_LC_LEN;
@@ -201,7 +207,8 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
                 //Than Transfer 32 bytes of data
                 plc_dbg_ctrl.data_len = 32;
-                plc_dbg_ctrl.data = (uint8_t *) plc_curr_app->id;
+                get_last_md5(g_md5);
+                plc_dbg_ctrl.data = (uint8_t *) g_md5;
                 break;
 
             case DBG_CMD_GET_LC:
@@ -315,6 +322,24 @@ void dbg_handler(void)
             } else {
                 //Flash the data here
                 plc_write_addition((uint32_t *) &g_uiCheckSum);
+                plc_dbg_ctrl.state = GET_CMD;
+            }
+            break;
+
+        case SET_DOWNLOAD_MD5:
+            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+            if (plc_dbg_ctrl.tmp_len) {
+                //Must read before timeout!
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if (read_res <= 0)
+                    return;
+
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                //Flash the data here
+                save_last_md5(g_md5);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;

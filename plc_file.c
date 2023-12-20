@@ -70,3 +70,28 @@ void plc_file_deinit()
     else
         printf("File renamed successfully\n");
 }
+
+void save_last_md5(char *md5)
+{
+    FILE *fd = fopen("lasttransferedPLC.md5", "w");
+    if (fd == NULL)
+    {
+        printf("can't open lasttransferedPLC.md5\n");
+        return;
+    }
+
+    fwrite(md5, sizeof(char), 32, fd);
+    fclose(fd);
+}
+
+void get_last_md5(char *md5)
+{
+    FILE *fd = fopen("lasttransferedPLC.md5", "r");
+    if (fd == NULL)
+    {
+        printf("can't open lasttransferedPLC.md5\n");
+        return;
+    }
+    fread(md5, sizeof(char), 32, fd);
+    fclose(fd);
+}

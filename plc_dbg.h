@@ -41,6 +41,7 @@ extern void dbg_srv_init(void);
 #define SET_DOWNLOAD_DATA  22
 #define SET_DOWNLOAD_CHECKSUM  23
 #define SET_DOWNLOAD_BLOCK  24
+#define SET_DOWNLOAD_MD5  25
 
 //Commands
 #define DBG_CMD_START 0x61
@@ -64,6 +65,7 @@ extern void dbg_srv_init(void);
 #define DBG_CMD_DOWNLOAD_CHECKSUM  			0x71
 #define DBG_CMD_DOWNLOAD_BLOCKNUM  			0x72
 #define DBG_CMD_DOWNLOAD_STATUS	   			0x73
+#define DBG_CMD_DOWNLOAD_MD5                0x74
 
 #define DONWLOAD_NONE						0x00
 #define DOWNLOAD_COMPLETE					0x55
