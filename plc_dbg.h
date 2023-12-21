@@ -130,7 +130,7 @@ typedef struct
     uint32_t timer;
     unsigned char cmd;
 
-    unsigned char tmp_len;
+    unsigned short tmp_len;
     unsigned char *tmp;
 
     int data_len;
@@ -142,11 +142,13 @@ typedef struct
     tr_buf_t tr_buf;
 } plc_dbg_proto_t;
 
+#define FRM_SIZE 1024
+
 #pragma pack(1)
 typedef struct
 {
     uint32_t   block;
-    uint64_t   pgbuf;
+    uint8_t   pgbuf[FRM_SIZE];
 } plc_programmer_t;
 #pragma pack()
 

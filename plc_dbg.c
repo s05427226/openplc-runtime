@@ -22,7 +22,7 @@ extern void *getEntry();
 //====================================================================================
 plc_dbg_proto_t plc_dbg_ctrl = {.state = GET_CMD};
 
-plc_programmer_t plc_programmer = {.block = 0, .pgbuf = 0};
+plc_programmer_t plc_programmer = {.block = 0, .pgbuf = {0, }};
 
 uint64_t g_uiCheckSum = 0;
 uint64_t g_uiBlocknum = 0;
