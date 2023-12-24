@@ -161,7 +161,7 @@ void dbg_handler(void)
                     plc_app_cstratup();
                     if (plc_iom_check_and_sort()) {
                         plc_dbg_mode = true;
-                        plc_app_start();
+                        // plc_app_start();
                     } else {
                         //while(1);
                         plc_curr_app = (plc_app_abi_t *) &plc_app_default;
