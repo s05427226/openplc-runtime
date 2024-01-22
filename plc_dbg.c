@@ -438,7 +438,7 @@ void dbg_handler(void)
             break;
 
         case GET_FORCE_LEN:
-            if (dbg_srv_read(&plc_dbg_ctrl.tmp_len, 1) > 0) {
+            if (dbg_srv_read((unsigned char *)&plc_dbg_ctrl.tmp_len, 1) > 0) {
                 PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
 
                 plc_dbg_ctrl.data_len--;
@@ -654,6 +654,10 @@ void *dbg_server(void *params)
 
     struct sockaddr client_addr;
     int size = sizeof(client_addr);
+
+#ifndef WIN32
+    prctl(PR_SET_NAME, "dbg");
+#endif
 
     while (1) {
         g_client = MyAccept(g_fd, &client_addr, &size);

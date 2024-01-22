@@ -152,8 +152,6 @@ bool plc_iom_check_and_sort(void)
 
     for (i = 0; i < o_end; i++)
     {
-        uint32_t a = (uint32_t)(PLC_APP->l_tab[i]);
-        uint32_t b = (uint32_t)(PLC_APP->l_tab);
         j = mid_from_pid(PLC_APP->l_tab[i]->proto);
         //Check protocol
         if (PLC_IOM_MID_ERROR == j)

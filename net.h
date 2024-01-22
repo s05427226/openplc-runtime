@@ -14,6 +14,8 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <sys/prctl.h>
+#include <pthread.h>
 #endif
 
 #ifdef __cplusplus
