@@ -128,6 +128,13 @@ int dbg_srv_read(unsigned char *d, unsigned short n)
         res = TcpRecv(g_client, d, n, 0);
 
     PLC_ENABLE_INTERRUPTS();
+
+//    if(res > 0)
+//    {
+//        for(int i=0; i<n; i++)
+//            printf("%0x ", d[i]);
+//        printf("\n");
+//    }
     return res; /*Return number of bytes red.*/
 }
 

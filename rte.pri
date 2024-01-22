@@ -29,4 +29,3 @@ RTE_BUILD_TREE   = $$RTE_SOURCE_TREE/build
 RTE_APP_PATH = $$RTE_BUILD_TREE/
 
 LIBS += D:\Qt\Qt5.14.2\Tools\mingw730_32\i686-w64-mingw32\lib\libws2_32.a
-LIBS += -L$$RTE_SOURCE_TREE -lexample

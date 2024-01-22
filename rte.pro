@@ -51,3 +51,6 @@ SOURCES += \
     plc_wait_tmr.c
 
 INCLUDEPATH += lib/C
+
+DISTFILES += \
+    CMakeLists.txt

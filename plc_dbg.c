@@ -650,7 +650,8 @@ void dbg_handler(void)
 
 void *dbg_server(void *params)
 {
-    params = params;
+    (void) params;
+
     struct sockaddr client_addr;
     int size = sizeof(client_addr);
 

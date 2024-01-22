@@ -53,6 +53,9 @@ void *getEntry()
 
 void removeEntry()
 {
+    if(!handle)
+        return;
+
 #ifndef WIN32
     dlclose(handle);
 #else
