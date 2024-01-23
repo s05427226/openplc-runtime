@@ -423,6 +423,8 @@ PUBLIC int CreateTcpSvrSocket(char *srcaddr, unsigned short port)
         server_sockfd = INVALID_SOCKET;
     }
 
+    setSockOptReuseAddr(server_sockfd);
+
     if (bind(server_sockfd, (struct sockaddr *) &tcpsvr_addr, sizeof(struct sockaddr)) < 0) {
         closesocket(server_sockfd);
         server_sockfd = INVALID_SOCKET;
