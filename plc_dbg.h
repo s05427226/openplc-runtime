@@ -161,6 +161,9 @@ extern bool plc_dbg_mode;
 
 static inline void plc_app_start(void)
 {
+    if(plc_state == PLC_STATE_STARTED)
+        return;
+
     plc_curr_app->start(0, 0);
     plc_iom_start();
     plc_state = PLC_STATE_STARTED;
@@ -168,6 +171,9 @@ static inline void plc_app_start(void)
 
 static inline void plc_app_stop(void)
 {
+    if(plc_state == PLC_STATE_STOPED)
+        return;
+
     plc_state = PLC_STATE_STOPED;
     plc_iom_stop();
     plc_curr_app->stop();
