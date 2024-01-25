@@ -5,6 +5,7 @@
 
 /* Standard includes */
 #include <stdbool.h>
+#include <stdio.h>
 
 /*****************************************************************************/
 /* Platform specific includes */
@@ -27,6 +28,7 @@
 #include <plc_hw.h>
 #include <plc_iom.h>
 #include <plc_wait_tmr.h>
+#include <hw_dio.h>
 
 uint16_t digital_out = 0;
 
@@ -96,7 +98,7 @@ void plc_boot_mode_enter(void)
 /*---------------------------------------------------------------------------*/
 bool plc_get_din(uint32_t i)
 {
-    return false;
+    return gpio_read(i);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -108,8 +110,7 @@ bool plc_get_dout(uint32_t i)
 /*---------------------------------------------------------------------------*/
 void plc_set_dout(uint32_t i, bool val)
 {
-    (void) i;
-    (void) val;
+    gpio_write(i, val);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -146,6 +147,8 @@ void plc_dio_init(void)
     g_u8InputData = (uint8_t *) PLC_INPUT_START_ADDR;
     g_u8OutputData = (uint8_t *) PLC_OUTPUT_START_ADDR;
     g_u8MemoryData = (uint8_t *) PLC_MEMORY_START_ADDR;
+
+    gpio_init();
 }
 
 bool plc_dio_test_hw(void)
@@ -233,6 +236,7 @@ void plc_dio_set(uint16_t i)
                 g_u8OutputData[proto] |= bit << a_data;
             else
                 g_u8OutputData[proto] &= ~(1 << a_data);
+            plc_set_dout(i, bit);
         }
         break;
     }
