@@ -661,6 +661,8 @@ void *dbg_server(void *params)
 
     while (1) {
         g_client = MyAccept(g_fd, &client_addr, &size);
+        SetTcpNoDelay(g_client);
+
         dbg_handler();
 
         MyCloseSocket(g_client);
