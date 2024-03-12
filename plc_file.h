@@ -13,4 +13,9 @@ void plc_read_addition(uint32_t num, uint64_t *data);
 void save_last_md5(char *md5);
 void get_last_md5(char *md5);
 
+
+int plc_txt_file_init(char *filename);
+void plc_txt_file_deinit();
+void plc_write_txt_file(char *buffer, uint32_t len);
+
 #endif

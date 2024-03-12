@@ -55,8 +55,11 @@ extern void removeEntry();
 
 void plc_file_deinit()
 {
-    fclose(g_tmpBinFile);
-    g_tmpBinFile = NULL;
+    if(g_tmpBinFile)
+    {
+        fclose(g_tmpBinFile);
+        g_tmpBinFile = NULL;
+    }
 
     removeEntry();
 
@@ -94,4 +97,39 @@ void get_last_md5(char *md5)
     }
     fread(md5, sizeof(char), 32, fd);
     fclose(fd);
+}
+
+static FILE *g_txtFile = NULL;
+int plc_txt_file_init(char *filename)
+{
+    if(g_txtFile)
+        return 0;
+
+    g_txtFile = fopen(filename, "w");
+    if (g_txtFile == NULL)
+    {
+        printf("can't open %s, error:%s\n", filename, strerror(errno));
+        return -1;
+    }
+
+    return 0;
+}
+
+void plc_txt_file_deinit()
+{
+    if(g_txtFile)
+    {
+        fclose(g_txtFile);
+        g_txtFile = NULL;
+    }
+}
+
+void plc_write_txt_file(char *buffer, uint32_t len)
+{
+    if (g_txtFile)
+    {
+        uint32_t min = strlen(buffer);
+        min = min < len ? min : len;
+        fwrite(buffer, min, 1, g_txtFile);
+    }
 }

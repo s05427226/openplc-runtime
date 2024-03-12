@@ -12,60 +12,68 @@ extern void dbg_srv_init(void);
 
 //Debug protocol handler
 //States
-#define GET_CMD 0
-#define PUT_ACK 19
-#define PARSE_CMD 20
+#define GET_CMD                             0
+#define GET_DATA_LEN                        1
+#define GET_VAR_IDX                         2
+#define GET_FORCE_LEN                       3
+#define GET_FORCE_DATA                      4
 
-#define GET_DATA_LEN 1
-#define GET_VAR_IDX 2
-#define GET_FORCE_LEN 3
-#define GET_FORCE_DATA 4
+#define GET_MSG_LEN                         5
+#define GET_MSG_LEVEL                       6
+#define GET_MSG_ID                          7
+#define PUT_MSG_LEN                         8
+#define PUT_MSG_TICK                        9
+#define PUT_MSG_SEC                         10
+#define PUT_MSG_NSEC                        11
 
-#define GET_MSG_LEN 5
-#define GET_MSG_LEVEL 6
-#define GET_MSG_ID 7
-#define PUT_MSG_LEN 8
-#define PUT_MSG_TICK 9
-#define PUT_MSG_SEC 10
-#define PUT_MSG_NSEC 11
+#define GET_DEBUG_DATA                      13
+#define PUT_DEBUG_LEN                       14
+#define PUT_DEBUG_TICK                      15
+#define PUT_ID_LEN                          16
+#define PUT_LC_LEN                          17
+#define PUT_DATA                            18
+#define PUT_ACK                             19
+#define PARSE_CMD                           20
 
-#define GET_DEBUG_DATA 13
-#define PUT_DEBUG_LEN 14
-#define PUT_DEBUG_TICK 15
-#define PUT_ID_LEN 16
-#define PUT_LC_LEN 17
-#define PUT_DATA 18
+#define GET_RTC_DATA                        21
 
-#define GET_RTC_DATA 21
+#define SET_DOWNLOAD_DATA                   22
+#define SET_DOWNLOAD_CHECKSUM               23
+#define SET_DOWNLOAD_BLOCK                  24
+#define SET_DOWNLOAD_MD5                    25
 
-#define SET_DOWNLOAD_DATA  22
-#define SET_DOWNLOAD_CHECKSUM  23
-#define SET_DOWNLOAD_BLOCK  24
-#define SET_DOWNLOAD_MD5  25
+#define SET_DOWNLOAD_FILENAME               26
+#define SET_DOWNLOAD_FILE_NUM               27
+#define SET_DOWNLOAD_FILE_DATA              28
 
 //Commands
-#define DBG_CMD_START 0x61
-#define DBG_CMD_STOP 0x62
-#define DBG_CMD_RESET 0x63
+#define DBG_CMD_START                       0x61
+#define DBG_CMD_STOP                        0x62
+#define DBG_CMD_RESET                       0x63
 
-#define DBG_CMD_SET_V 0x64
-#define DBG_CMD_GET_V 0x65
+#define DBG_CMD_SET_V                       0x64
+#define DBG_CMD_GET_V                       0x65
 
-#define DBG_CMD_GET_ID 0x66
+#define DBG_CMD_GET_ID                      0x66
 
-#define DBG_CMD_GET_LC 0x67
-#define DBG_CMD_GET_LM 0x68
-#define DBG_CMD_CLR_LM 0x69
+#define DBG_CMD_GET_LC                      0x67
+#define DBG_CMD_GET_LM                      0x68
+#define DBG_CMD_CLR_LM                      0x69
 
-#define DBG_CMD_IDLE 0x6a
+#define DBG_CMD_IDLE                        0x6a
 
-#define DBG_CMD_SET_RTC 0x6b
+#define DBG_CMD_SET_RTC                     0x6b
 
 #define DBG_CMD_DOWNLOAD  					0x70
 #define DBG_CMD_DOWNLOAD_CHECKSUM  			0x71
 #define DBG_CMD_DOWNLOAD_BLOCKNUM  			0x72
 #define DBG_CMD_DOWNLOAD_STATUS	   			0x73
 #define DBG_CMD_DOWNLOAD_MD5                0x74
+
+#define DBG_CMD_DOWNLOAD_FILE_STATUS        0x75
+#define DBG_CMD_DOWNLOAD_FILE_NAME          0x76
+#define DBG_CMD_DOWNLOAD_FILE_NUM           0x77
+#define DBG_CMD_DOWNLOAD_FILE_DATA          0x78
 
 #define DONWLOAD_NONE						0x00
 #define DOWNLOAD_COMPLETE					0x55

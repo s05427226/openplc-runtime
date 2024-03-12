@@ -29,6 +29,9 @@ uint64_t g_uiBlocknum = 0;
 uint32_t g_uiDownloadStatus = DONWLOAD_NONE;
 char g_md5[32] = {0, };
 
+uint32_t g_uiDownloadFileNameBlock = 0;
+char g_downloadFileName[1024] = {0, };
+
 void dbg_init(void)
 {
     dbg_srv_init();
@@ -170,6 +173,41 @@ void dbg_handler(void)
                     plc_curr_app = (plc_app_abi_t *) &plc_app_default;
                     g_uiDownloadStatus = DOWNLOAD_ERROR;
                 }
+
+                plc_dbg_ctrl.tmp_len = 4;
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
+                //Than Transfer 32 bytes of data
+                plc_dbg_ctrl.data_len = sizeof(g_uiDownloadStatus);
+                plc_dbg_ctrl.data = (uint8_t *) &g_uiDownloadStatus;
+                break;
+
+            case DBG_CMD_DOWNLOAD_FILE_NAME:
+                plc_dbg_ctrl.state = SET_DOWNLOAD_FILENAME;
+                plc_dbg_ctrl.tmp_len = sizeof(g_downloadFileName);
+                plc_dbg_ctrl.tmp = (uint8_t *)g_downloadFileName;
+                break;
+
+            case DBG_CMD_DOWNLOAD_FILE_NUM:
+                plc_dbg_ctrl.state = SET_DOWNLOAD_FILE_NUM;
+                plc_dbg_ctrl.tmp_len = sizeof(g_uiDownloadFileNameBlock);
+                plc_dbg_ctrl.tmp = (uint8_t *) &g_uiDownloadFileNameBlock;
+                break;
+
+            case DBG_CMD_DOWNLOAD_FILE_DATA:
+                plc_dbg_ctrl.state = SET_DOWNLOAD_FILE_DATA;
+                plc_dbg_ctrl.tmp_len = sizeof(plc_programmer_t);
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_programmer;
+
+                if(plc_programmer.block == 0)
+                    plc_txt_file_init(g_downloadFileName);
+                break;
+
+            case DBG_CMD_DOWNLOAD_FILE_STATUS:
+                plc_dbg_ctrl.state = PUT_LC_LEN;
+
+                plc_txt_file_deinit();
+
+                g_uiDownloadStatus = DOWNLOAD_COMPLETE;
 
                 plc_dbg_ctrl.tmp_len = 4;
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
@@ -340,6 +378,57 @@ void dbg_handler(void)
             } else {
                 //Flash the data here
                 save_last_md5(g_md5);
+                plc_dbg_ctrl.state = GET_CMD;
+            }
+            break;
+
+        case SET_DOWNLOAD_FILENAME:
+            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+            if (plc_dbg_ctrl.tmp_len) {
+                //Must read before timeout!
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if (read_res <= 0)
+                    return;
+
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                plc_dbg_ctrl.state = GET_CMD;
+            }
+            break;
+
+        case SET_DOWNLOAD_FILE_NUM:
+            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+            if (plc_dbg_ctrl.tmp_len) {
+                //Must read before timeout!
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if (read_res <= 0)
+                    return;
+
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                plc_dbg_ctrl.state = GET_CMD;
+            }
+            break;
+
+        case SET_DOWNLOAD_FILE_DATA:
+            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+            if (plc_dbg_ctrl.tmp_len) {
+                //Must read before timeout!
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if (read_res <= 0)
+                    return;
+
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                //Flash the data here
+                plc_write_txt_file((char *) &plc_programmer.pgbuf, sizeof(plc_programmer.pgbuf));
+
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
