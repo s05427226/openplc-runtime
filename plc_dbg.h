@@ -1,6 +1,8 @@
 #ifndef _PLC_DBG_H_
 #define _PLC_DBG_H_
 
+#include <sys/time.h>
+
 #include <iec_types_all.h>
 #include <plc_abi.h>
 #include <plc_iom.h>
@@ -124,12 +126,19 @@ typedef struct
     unsigned char sec;
 } set_rtc_t;
 
+typedef struct
+{
+    struct timeval tv;
+    struct timezone tz;
+} full_time_t;
+
 typedef union {
     get_id_t get_id;
     set_val_t set_val;
     get_val_t get_val;
     get_lm_t get_log_msg;
     set_rtc_t set_rtc;
+    full_time_t set_time;
 } tr_vars_t;
 
 typedef struct
@@ -165,30 +174,17 @@ typedef struct
 
 //extern void plc_boot_mode_enter(void);
 extern uint8_t plc_state;
-extern bool plc_dbg_mode;
 
-static inline void plc_app_start(void)
-{
-    if(plc_state == PLC_STATE_STARTED)
-        return;
+void set_dbg_mode(bool dbg);
+bool is_in_dbg_mode();
 
-    plc_curr_app->start(0, 0);
-    plc_iom_start();
-    plc_state = PLC_STATE_STARTED;
-}
-
-static inline void plc_app_stop(void)
-{
-    if(plc_state == PLC_STATE_STOPED)
-        return;
-
-    plc_state = PLC_STATE_STOPED;
-    plc_iom_stop();
-    plc_curr_app->stop();
-}
+extern void plc_app_start(void);
+extern void plc_app_stop(void);
 
 extern void dbg_init(void);
 extern void dbg_handler(void);
 extern void *dbg_server(void *);
+
+extern void *get_entry();
 
 #endif /* _PLC_DBG_H_ */

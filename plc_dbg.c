@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include <plc_config.h>
 #include <plc_backup.h>
 #include <plc_dbg.h>
 #include <plc_file.h>
@@ -12,29 +13,71 @@
 #include <plc_rtc.h>
 #include <plc_wait_tmr.h>
 
+#define DBG_PORT     6666
+
 extern const plc_app_abi_t plc_app_default;
 extern plc_app_abi_t *PLC_APP;
+static bool plc_dbg_mode = false;
 
 extern bool plc_app_is_valid(void);
 extern void plc_app_cstratup(void);
-extern void *getEntry();
 
 //====================================================================================
-plc_dbg_proto_t plc_dbg_ctrl = {.state = GET_CMD};
+static plc_dbg_proto_t plc_dbg_ctrl = {.state = GET_CMD};
 
-plc_programmer_t plc_programmer = {.block = 0, .pgbuf = {0, }};
+static plc_programmer_t plc_programmer = {.block = 0, .pgbuf = {0, }};
 
-uint64_t g_uiCheckSum = 0;
-uint64_t g_uiBlocknum = 0;
-uint32_t g_uiDownloadStatus = DONWLOAD_NONE;
-char g_md5[32] = {0, };
+static uint64_t g_uiCheckSum = 0;
+static uint64_t g_uiBlocknum = 0;
+static uint32_t g_uiDownloadStatus = DONWLOAD_NONE;
+static char g_md5[32] = {0, };
 
-uint32_t g_uiDownloadFileNameBlock = 0;
-char g_downloadFileName[1024] = {0, };
+static uint32_t g_uiDownloadFileNameBlock = 0;
+static char g_downloadFileName[1024] = {0, };
+
+static int g_fd = -1;
+static int g_client = -1;
+
+/*---------------------------------------------------------------------------*/
+/* This function is used to write data to socket. */
+int dbg_srv_write(unsigned char *d, unsigned short n)
+{
+    int res = 0;
+    PLC_DISABLE_INTERRUPTS();
+
+    if(g_client > 0)
+        res = TcpSend(g_client, d, n, 0);
+
+    PLC_ENABLE_INTERRUPTS();
+    return res; /*Return number of bytes written.*/
+}
+
+/* This function is used to read data from socket. */
+int dbg_srv_read(unsigned char *d, unsigned short n)
+{
+    int res = 0;
+    PLC_DISABLE_INTERRUPTS();
+
+    if(g_client > 0)
+        res = TcpRecv(g_client, d, n, 0);
+
+    PLC_ENABLE_INTERRUPTS();
+
+    return res; /*Return number of bytes red.*/
+}
 
 void dbg_init(void)
 {
-    dbg_srv_init();
+    if(g_fd = CreateTcpSvrSocket(NULL, DBG_PORT))
+    {
+        printf("Create dbg socket on %d successfully.\n", DBG_PORT);
+    }
+    else
+    {
+        printf("Create dbg socket on %d failed.\n", DBG_PORT);
+        return;
+    }
+
     plc_dbg_ctrl.state = GET_CMD;
     plc_dbg_ctrl.timer = 0;
     plc_dbg_ctrl.data_hook = (void (*)(void)) 0;
@@ -47,9 +90,6 @@ void dbg_init(void)
     }
     printf("Create dbg server thread success.\n");
 }
-
-extern int g_fd;
-extern int g_client;
 
 #ifdef WIN32
 struct sockaddr
@@ -81,7 +121,8 @@ void dbg_handler(void)
                 //Handle command stage 1 (Immediate actions)
                 switch (plc_dbg_ctrl.cmd) {
                 case DBG_CMD_START:
-                    plc_app_start();
+                    if(!is_in_dbg_mode())
+                        plc_app_start();
                     break;
 
                 case DBG_CMD_STOP:
@@ -155,15 +196,14 @@ void dbg_handler(void)
                 plc_dbg_ctrl.state = PUT_LC_LEN;
 
                 plc_file_deinit();
-
-                PLC_APP = (plc_app_abi_t *) getEntry();
+                PLC_APP = (plc_app_abi_t *) get_entry();
                 if (PLC_APP && plc_app_is_valid()) {
                     g_uiDownloadStatus = DOWNLOAD_COMPLETE;
                     plc_curr_app = PLC_APP;
                     plc_programmer.block = 0;
                     plc_app_cstratup();
                     if (plc_iom_check_and_sort()) {
-                        plc_dbg_mode = true;
+                        set_dbg_mode(true);
                         // plc_app_start();
                     } else {
                         //while(1);
@@ -218,7 +258,7 @@ void dbg_handler(void)
 
             case DBG_CMD_RESET:
                 //Enter dbg mode if not there
-                plc_dbg_mode = true;
+                set_dbg_mode(true);
                 plc_backup_invalidate();
                 plc_boot_mode_enter();
                 break;
@@ -278,7 +318,7 @@ void dbg_handler(void)
 
             case DBG_CMD_SET_RTC:
                 plc_dbg_ctrl.state = GET_RTC_DATA;
-                plc_dbg_ctrl.data_len = 6;
+                plc_dbg_ctrl.data_len = sizeof(full_time_t);
                 plc_dbg_ctrl.data = (uint8_t *) &plc_dbg_ctrl.tr.set_rtc;
                 break;
             }
@@ -295,15 +335,15 @@ void dbg_handler(void)
                 plc_dbg_ctrl.data += read_res;
                 plc_dbg_ctrl.data_len -= read_res;
             } else {
-                tm new_time;
+                full_time_t ftt;
                 //Set RTC
-                new_time.tm_year = plc_dbg_ctrl.tr.set_rtc.year;
-                new_time.tm_mon = plc_dbg_ctrl.tr.set_rtc.mon;
-                new_time.tm_day = plc_dbg_ctrl.tr.set_rtc.day;
-                new_time.tm_hour = plc_dbg_ctrl.tr.set_rtc.hour;
-                new_time.tm_min = plc_dbg_ctrl.tr.set_rtc.min;
-                new_time.tm_sec = plc_dbg_ctrl.tr.set_rtc.sec;
-                plc_rtc_dt_set(&new_time);
+                ftt.tv.tv_sec = plc_dbg_ctrl.tr.set_time.tv.tv_sec;
+                ftt.tv.tv_usec = plc_dbg_ctrl.tr.set_time.tv.tv_usec;
+
+                ftt.tz.tz_minuteswest = plc_dbg_ctrl.tr.set_time.tz.tz_minuteswest;
+                ftt.tz.tz_dsttime = plc_dbg_ctrl.tr.set_time.tz.tz_dsttime;
+
+                plc_rtc_dt_set(&ftt.tv, &ftt.tz);
 
                 plc_dbg_ctrl.state = GET_CMD;
             }
@@ -377,7 +417,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                save_last_md5(g_md5);
+                save_md5(g_md5);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
@@ -758,4 +798,34 @@ void *dbg_server(void *params)
     }
 
     return NULL;
+}
+
+void plc_app_start()
+{
+    if(plc_state == PLC_STATE_STARTED)
+        return;
+
+    plc_curr_app->start(0, 0);
+    plc_iom_start();
+    plc_state = PLC_STATE_STARTED;
+}
+
+void plc_app_stop()
+{
+    if(plc_state == PLC_STATE_STOPED)
+        return;
+
+    plc_state = PLC_STATE_STOPED;
+    plc_iom_stop();
+    plc_curr_app->stop();
+}
+
+bool is_in_dbg_mode()
+{
+    return plc_dbg_mode;
+}
+
+void set_dbg_mode(bool dbg)
+{
+    plc_dbg_mode = dbg;
 }

@@ -1,7 +1,7 @@
 #ifndef _PLC_BACKUP_H_
 #define _PLC_BACKUP_H_
 
-/*YAPLC related functions*/
+/*PLCEDGE related functions*/
 void plc_backup_init(void);
 void plc_backup_reset(void);
 

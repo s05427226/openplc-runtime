@@ -425,6 +425,20 @@ PUBLIC int CreateTcpSvrSocket(char *srcaddr, unsigned short port)
 
     setSockOptReuseAddr(server_sockfd);
 
+#ifdef WIN32
+    {
+        int timeOut = 1000;
+        setsockopt(sRawSocket, SOL_SOCKET, SO_RCVTIMEO, (char *) &timeOut, sizeof(int));
+    }
+#else
+    {
+        struct timeval timeOut;
+        timeOut.tv_sec = 1;
+        timeOut.tv_usec = 0;
+        setsockopt(server_sockfd, SOL_SOCKET, SO_RCVTIMEO, (void *) &timeOut, sizeof(struct timeval));
+    }
+#endif
+
     if (bind(server_sockfd, (struct sockaddr *) &tcpsvr_addr, sizeof(struct sockaddr)) < 0) {
         closesocket(server_sockfd);
         server_sockfd = INVALID_SOCKET;

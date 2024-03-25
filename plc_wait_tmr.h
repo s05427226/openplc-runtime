@@ -1,11 +1,13 @@
 #ifndef _PLC_WAIT_TMR_H_
 #define _PLC_WAIT_TMR_H_
 
-extern volatile uint32_t plc_sys_timer;
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 
-void plc_wait_tmr_init(void);
+unsigned long long get_system_milliseconds();
 
-#define PLC_TIMER(t) (plc_sys_timer - t)
-#define PLC_CLEAR_TIMER(t) (t = plc_sys_timer)
+#define PLC_TIMER(t) (get_system_milliseconds() - t)
+#define PLC_CLEAR_TIMER(t) (t = get_system_milliseconds())
 
 #endif /* _PLC_WAIT_TMR_H_ */

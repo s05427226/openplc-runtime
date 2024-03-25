@@ -1,4 +1,4 @@
-CMAKE_MINIMUM_REQUIRED(VERSION 3.20 FATAL_ERROR)
+CMAKE_MINIMUM_REQUIRED(VERSION 3.10 FATAL_ERROR)
 
 SET(target "plc-rte")
 PROJECT(${target} VERSION "0.0.1" DESCRIPTION "this is PLC runtime environment" LANGUAGES ASM C CXX)
@@ -11,7 +11,7 @@ SET(CMAKE_OBJCOPY arm-none-linux-gnueabi-objcopy)
 SET(CMAKE_OBJDUMP arm-none-linux-gnueabi-objdump)
 SET(CMAKE_SIZE arm-none-linux-gnueabi-size)
 SET(CMAKE_GDB arm-none-linux-gnueabi-gdb)
-SET(CMAKE_C_FLAGS "-m32")
+#SET(CMAKE_C_FLAGS "-m32")
 
 SET(plc_includes "")    
 SET(plc_srcs "")
@@ -29,7 +29,7 @@ LIST(APPEND plc_includes ${PROJECT_SOURCE_DIR})
 LIST(APPEND plc_includes "${PROJECT_SOURCE_DIR}/lib/C")
 
 LIST(APPEND plc_compile_flags "-Werror" "-std=c99")
-LIST(APPEND plc_link_flags "-lpthread")
+LIST(APPEND plc_link_flags "-lpthread -lrt")
 ADD_DEFINITIONS(-D_GNU_SOURCE)
 
 LINK_DIRECTORIES(${PROJECT_SOURCE_DIR})

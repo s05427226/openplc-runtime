@@ -12,9 +12,16 @@ STM32 example:
 */
 
 /*****************************************************************************/
-/* YAPLC includes. */
+/* PLCEDGE includes. */
 #include <plc_config.h>
 #include <plc_rtc.h>
+#include <stdio.h>
+#include <sys/time.h>
+#include <linux/rtc.h>
+#include <sys/ioctl.h>
+#include <sys/types.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 /*****************************************************************************/
 /* Add project specific includes here. */
@@ -40,18 +47,66 @@ uint32_t plc_rtc_clken_and_check(void)
 
 /*---------------------------------------------------------------------------*/
 /* This function is called when we need to init/reset the RTC. */
-void plc_rtc_init(tm* time)
+void plc_rtc_init()
 {
-    (void)time; /*A pointer to date/time buffer variable.*/
-    /* Insert your code here. */
+    struct rtc_time rtc_tm;
+    struct timeval tv;
+
+    int rtc_fd = open("/dev/rtc0", O_RDWR);
+    if (rtc_fd == -1)
+    {
+        printf("Open /dev/rtc0 error\n");
+        return;
+    }
+
+    if (ioctl(rtc_fd, RTC_RD_TIME, &rtc_tm) == -1) {
+        perror("ioctl RTC_RD_TIME!");
+        close(rtc_fd);
+        return;
+    }
+
+    close(rtc_fd);
+
+    tv.tv_sec = rtc_tm.tm_sec + rtc_tm.tm_min * 60 + rtc_tm.tm_hour * 3600;
+    tv.tv_usec = 0;
+
+    if (settimeofday(&tv, NULL) == -1) {
+        perror("settimeofday failed!");
+        return;
+    }
 }
 
 /*---------------------------------------------------------------------------*/
 /* This function is called when we need to change date/time. */
-void plc_rtc_dt_set(tm* time)
+void plc_rtc_dt_set(struct timeval *tv, struct timezone *tz)
 {
-    (void)time; /*A pointer to date/time buffer variable.*/
-    /* Insert your code here. */
+    if(settimeofday (tv, tz) < 0) {
+        perror("Set system datatime error!");
+        return;
+    }
+
+    int rtc_fd = open("/dev/rtc0", O_RDWR);
+    if (rtc_fd == -1)
+    {
+        printf("Open /dev/rtc0 error\n");
+        return;
+    }
+
+    struct rtc_time rtc_tm;
+    rtc_tm.tm_sec = tv->tv_sec % 60;
+    rtc_tm.tm_min = (tv->tv_sec / 60) % 60;
+    rtc_tm.tm_hour = (tv->tv_sec / 3600) % 24;
+    rtc_tm.tm_mday = (tv->tv_sec / 86400) % 31 + 1;
+    rtc_tm.tm_mon = (tv->tv_sec / 2592000) % 12;
+    rtc_tm.tm_year = (tv->tv_sec / 31536000) + 1970 - 1900;
+    rtc_tm.tm_wday = 0;
+    rtc_tm.tm_yday = 0;
+    rtc_tm.tm_isdst = 0;
+
+    if (ioctl(rtc_fd, RTC_SET_TIME, &rtc_tm) == -1) {
+        perror("ioctl RTC_SET_TIME!");
+    }
+    close(rtc_fd);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -60,10 +115,36 @@ This function is called when we need to get current date/time.
 
 Time is written to *time variable.
  */
-void plc_rtc_dt_get(tm* time)
+void plc_rtc_dt_get(struct tm* time)
 {
     (void)time; /*A pointer to date/time buffer variable.*/
-    /* Insert your code here. */
+
+    struct rtc_time rtc_tm;
+
+    int rtc_fd = open("/dev/rtc0", O_RDWR);
+    if (rtc_fd == -1)
+    {
+        printf("Open /dev/rtc0 error\n");
+        return;
+    }
+
+    if (ioctl(rtc_fd, RTC_RD_TIME, &rtc_tm) == -1) {
+        perror("ioctl RTC_RD_TIME!");
+        close(rtc_fd);
+        return;
+    }
+
+    close(rtc_fd);
+
+    if(time)
+    {
+        time->tm_hour = rtc_tm.tm_hour;
+        time->tm_mday = rtc_tm.tm_mday;
+        time->tm_mon = rtc_tm.tm_mon;
+        time->tm_year = rtc_tm.tm_year;
+        time->tm_min = rtc_tm.tm_min;
+        time->tm_sec = rtc_tm.tm_sec;
+    }
 }
 
 /*---------------------------------------------------------------------------*/

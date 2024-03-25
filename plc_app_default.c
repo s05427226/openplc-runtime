@@ -6,7 +6,6 @@
 
 #include <plc_config.h>
 #include <plc_app_default.h>
-#include <plc_tick.h>
 #include <plc_rtc.h>
 
 static unsigned long __tick = 0;

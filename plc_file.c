@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
+#include <stdlib.h>
 
 #define BUFFER_LEN 4
 
@@ -12,7 +13,8 @@
 #define LIB_EXT ".so"
 #endif
 
-FILE *g_tmpBinFile = NULL;
+static FILE *g_tmpBinFile = NULL;
+static char last_so_file[40] = {0};
 
 int plc_file_init(void)
 {
@@ -63,23 +65,29 @@ void plc_file_deinit()
 
     removeEntry();
 
-    if(remove("example" LIB_EXT)!= 0)
-        printf("Error remove file: %s\n", strerror(errno));
-    else
-        printf("File remove successfully\n");
+    char filename[40];
+    get_last_so_file(filename);
 
-    if(rename("tmp.bin", "example"LIB_EXT) != 0)
-        printf("Error renaming file: %s\n", strerror(errno));
+    if(remove(filename)!= 0)
+        printf("Remove %s file failed: %s\n", filename, strerror(errno));
     else
-        printf("File renamed successfully\n");
+        printf("Remove %s file successfully\n", filename);
+
+    get_so_file(filename);
+    if(rename("tmp.bin", filename) != 0)
+        printf("Rename tmp.bin to %s failed, error msg: %s\n", filename, strerror(errno));
+    else
+        printf("Rename tmp.bin to %s successfully\n", filename);
 }
 
-void save_last_md5(char *md5)
+void save_md5(char *md5)
 {
+    get_so_file(last_so_file);
+
     FILE *fd = fopen("lasttransferedPLC.md5", "w");
     if (fd == NULL)
     {
-        printf("can't open lasttransferedPLC.md5\n");
+        printf("Can't open lasttransferedPLC.md5, error:str\n", strerror(errno));
         return;
     }
 
@@ -92,11 +100,28 @@ void get_last_md5(char *md5)
     FILE *fd = fopen("lasttransferedPLC.md5", "r");
     if (fd == NULL)
     {
+        md5[0] = '\0';
         printf("can't open lasttransferedPLC.md5\n");
         return;
     }
     fread(md5, sizeof(char), 32, fd);
+    md5[32] = '\0';
     fclose(fd);
+}
+
+void get_so_file(char *filename)
+{
+    get_last_md5(filename);
+    if(strlen(filename) == 0)
+        strcat(filename, "userapp");
+    strcat(filename, LIB_EXT);
+}
+
+void get_last_so_file(char *filename)
+{
+    strcpy(filename, last_so_file);
+    if(strlen(filename) == 0)
+        strcat(filename, "userapp"LIB_EXT);
 }
 
 static FILE *g_txtFile = NULL;

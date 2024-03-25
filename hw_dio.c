@@ -4,6 +4,19 @@
 #include <unistd.h>
 #include <stdlib.h>
 
+#include "hw_dio.h"
+#include "plc_abi.h"
+
+#define GPIO_SWT_D1     200	//PG.8
+#define GPIO_SWT_D2     199	//PG.7
+
+#define GPIO_WDT_E      289	//PJ.1
+#define GPIO_WDT_F      290	//PJ.2
+
+#define	GPIO_LED_R      142	//PE.14
+#define	GPIO_LED_F      143	//PE.15
+#define	GPIO_LED_D      170	//PF.10
+
 const short DI_PIN[] = {
     174,	//PF.14
     265,	//PI.9
@@ -97,12 +110,13 @@ int gpio_direction(int pin, int dir)
 }
 
 //value: 0-->LOW, 1-->HIGH
-int gpio_write(int pin, int value)
+int gpio_write(int pin, int value, int ioflag)
 {
     char values_str[] = "01";
     char path[64];
     int fd;
-    pin = DO_PIN[pin];
+    if(ioflag)
+        pin = DO_PIN[pin];
     snprintf(path, sizeof(path), "/sys/class/gpio/gpio%d/value", pin);
     fd = open(path, O_WRONLY);
     if (fd < 0) {
@@ -118,12 +132,13 @@ int gpio_write(int pin, int value)
     return 0;
 }
 
-int gpio_read(int pin)
+int gpio_read(int pin, int ioflag)
 {
     char path[64];
     char value_str[3];
     int fd;
-    pin = DI_PIN[pin];
+    if(ioflag)
+        pin = DI_PIN[pin];
     snprintf(path, sizeof(path), "/sys/class/gpio/gpio%d/value", pin);
     fd = open(path, O_RDONLY);
     if (fd < 0) {
@@ -144,25 +159,107 @@ void gpio_init()
     int i=0;
     for(i=0; i<di_num; i++)
     {
-        printf("gpio_init di\n");
         gpio_export(DI_PIN[i]);
         gpio_direction(DI_PIN[i], 0);
     }
 
     for(i=0; i<do_num; i++)
     {
-        printf("gpio_init do\n");
         gpio_export(DO_PIN[i]);
         gpio_direction(DO_PIN[i], 1);
     }
+
+    gpio_export(GPIO_LED_R);
+    gpio_direction(GPIO_LED_R, 1);
+    gpio_write(GPIO_LED_R, 1, 0);
+
+    gpio_export(GPIO_LED_F);
+    gpio_direction(GPIO_LED_F, 1);
+    gpio_write(GPIO_LED_F, 1, 0);
+
+    gpio_export(GPIO_LED_D);
+    gpio_direction(GPIO_LED_D, 1);
+    gpio_write(GPIO_LED_D, 1, 0);
+
+    gpio_export(GPIO_SWT_D1);
+    gpio_direction(GPIO_SWT_D1, 0);
+
+    gpio_export(GPIO_SWT_D2);
+    gpio_direction(GPIO_SWT_D2, 0);
+
+//    gpio_export(GPIO_WDT_E);
+//    gpio_direction(GPIO_WDT_E, 1);
+//    gpio_write(GPIO_WDT_E, 1, 0);
+
+//    gpio_export(GPIO_WDT_F);
+//    gpio_direction(GPIO_WDT_F, 1);
+//    gpio_write(GPIO_WDT_F, 1, 0);
 }
 
 void gpio_deinit()
 {
     int i=0;
+
+    gpio_unexport(GPIO_LED_R);
+    gpio_unexport(GPIO_LED_F);
+    gpio_unexport(GPIO_LED_D);
+    gpio_unexport(GPIO_SWT_D1);
+    gpio_unexport(GPIO_SWT_D2);
+    gpio_unexport(GPIO_WDT_E);
+    gpio_unexport(GPIO_WDT_F);
+
     for(i=0; i<di_num; i++)
         gpio_unexport(DI_PIN[i]);
 
     for(i=0; i<do_num; i++)
         gpio_unexport(DO_PIN[i]);
+}
+
+void light(unsigned int no, unsigned int onlag)
+{
+    int tmp=!onlag;
+
+    switch (no)
+    {
+    case SYS_RUN_LED:
+        gpio_write(GPIO_LED_R, tmp, 0);
+        break;
+    case SYS_ERR_LED:
+        gpio_write(GPIO_LED_F, tmp, 0);
+        break;
+    case SYS_DBG_LED:
+        gpio_write(GPIO_LED_D, tmp, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+void wd_enable(void)
+{
+    gpio_write(GPIO_WDT_E, 0, 0);
+}
+
+void wd_disable(void)
+{
+    gpio_write(GPIO_WDT_E, 1, 0);
+}
+
+void wd_reset(char val)
+{
+    gpio_write(GPIO_WDT_F, val, 0);
+}
+
+unsigned char get_hard_sw(void)
+{
+    char ret1,ret2;
+    ret1=gpio_read(GPIO_SWT_D1, 0);
+    ret2=gpio_read(GPIO_SWT_D2, 0);
+
+    if((ret1==0)&&(ret2==1))
+        return 0;
+    else if((ret1==1)&&(ret2==0))
+        return 1;
+    else
+        return 2;
 }

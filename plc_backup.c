@@ -20,7 +20,7 @@ STM32 example:
 */
 
 /*****************************************************************************/
-/* YAPLC includes */
+/* PLCEDGE includes */
 #include <plc_config.h>
 #include <plc_backup.h>
 

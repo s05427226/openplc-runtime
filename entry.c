@@ -4,7 +4,11 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <stdint.h>
 #endif
+
+#include "plc_diag.h"
+#include "plc_file.h"
 
 #ifndef WIN32
 void *handle = NULL;
@@ -12,15 +16,18 @@ void *handle = NULL;
 HINSTANCE handle = -1;
 #endif
 
-void *getEntry()
+void *get_entry()
 {
-    void *(*entry)();
+    char filename[40];
+    get_so_file(filename);
 
 #ifndef WIN32
-    handle = dlopen("example.so", RTLD_LAZY);
+    void *(*entry)();
+    handle = dlopen(filename, RTLD_NOW);
     if(!handle)
     {
         fprintf(stderr, "%s\n", dlerror());
+        set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 1);
         return NULL;
     }
 
@@ -28,27 +35,36 @@ void *getEntry()
     char *error = NULL;
     if ((error = dlerror()) != NULL) {
         fprintf(stderr, "%s\n", error);
+        set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 1);
         return NULL;
     }
 
+    set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 0);
+
     return entry();
 #else
-    handle = LoadLibraryA("example.dll");
+    handle = LoadLibraryA(filename);
 
     if (handle == NULL)
     {
         printf("Failed to load library: %ld\n", GetLastError());
+        set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 1);
         return NULL;
     }
 
     if (handle != NULL) {
         FARPROC fnProc = (void *)GetProcAddress(handle, "__entry");
-        if (fnProc != NULL)
-            return fnProc();
+        if (fnProc == NULL) {
+            set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 1);
+            return NULL;
+        }
+
+        set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 0);
+        return fnProc();
     }
-#endif
 
     return NULL;
+#endif
 }
 
 void removeEntry()

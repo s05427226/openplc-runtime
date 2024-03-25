@@ -1,5 +1,10 @@
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>  /* required for memcpy() */
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdlib.h>
 
 #include <iec_types_all.h>
 
@@ -13,7 +18,9 @@
 #include <plc_rtc.h>
 #include <plc_wait_tmr.h>
 
-volatile uint32_t plc_diag_status = 0;
+#include <pthread.h>
+
+#include "hw_dio.h"
 
 //Led blink timer
 static uint32_t blink_thr;
@@ -22,6 +29,8 @@ static bool err_test_flg = true;
 //RTC check
 static IEC_TIME rtc_last_val;
 static uint32_t rtc_chck_tmr;
+
+static volatile uint32_t plc_diag_status = 0;
 
 typedef struct
 {
@@ -202,7 +211,7 @@ void PLC_IOM_LOCAL_START(void)
 
     PLC_CLEAR_TIMER(blink_tmr);
     clr_post_flg();
-    plc_diag_status &= ~(PLC_DIAG_ERR_APP_INFO|PLC_DIAG_ERR_APP_WARN|PLC_DIAG_ERR_APP_CRIT); //Clear software errors
+    clear_plc_diag_flags(PLC_DIAG_ERR_APP_INFO|PLC_DIAG_ERR_APP_WARN|PLC_DIAG_ERR_APP_CRIT); //Clear software errors
 }
 
 void PLC_IOM_LOCAL_POLL(uint32_t tick)
@@ -230,12 +239,12 @@ void PLC_IOM_LOCAL_POLL(uint32_t tick)
     //RTC time must change every 3 secconds
     if (0 != plc_rtc_failure)
     {
-        plc_diag_status |= PLC_DIAG_ERR_LSE;
+        set_plc_diag_flag(PLC_DIAG_ERR_LSE, 1);
     }
 
 //    if (0!= plc_clock_hse_failure)
     {
-        plc_diag_status |= PLC_DIAG_ERR_HSE;
+        set_plc_diag_flag(PLC_DIAG_ERR_HSE, 1);
     }
 
     //Blink status led
@@ -272,7 +281,7 @@ void PLC_IOM_LOCAL_POLL(uint32_t tick)
             err_level = PLC_DIAG_LEVEL_NRM;
             for (i=0; i< sizeof(diag_post_flg); i++)
             {
-                if ((plc_diag_status & diag_poll_cfg[i].msk) && (diag_poll_cfg[i].level <= err_level))
+                if (( is_plc_diag_flag_on(diag_poll_cfg[i].msk)) && (diag_poll_cfg[i].level <= err_level))
                 {
                     err_level = diag_poll_cfg[i].level;
                     blink_thr = diag_poll_cfg[i].thr;
@@ -333,11 +342,11 @@ uint32_t PLC_IOM_LOCAL_GET(uint16_t i)
         switch (plc_curr_app->l_tab[i]->a_data[0])
         {
         case PLC_DIAG_I_HSE:
-            tmp = (0 != (plc_diag_status & PLC_DIAG_ERR_HSE));
+            tmp = is_plc_diag_flag_on(PLC_DIAG_ERR_HSE);
             break;
 
         case PLC_DIAG_I_LSE:
-            tmp = (0 != (plc_diag_status & PLC_DIAG_ERR_LSE));
+            tmp = is_plc_diag_flag_on(PLC_DIAG_ERR_LSE);
             break;
 
         default:
@@ -364,14 +373,14 @@ uint32_t PLC_IOM_LOCAL_SET(uint16_t i)
     case PLC_DIAG_Q_DBGM://Enter debug mode
         if (*(IEC_BOOL *)(plc_curr_app->l_tab[i]->v_buf))
         {
-            plc_dbg_mode = true;
+            set_dbg_mode(true);
         }
         break;
     case PLC_DIAG_Q_CRIT://Abort
         if (*(IEC_BOOL *)(plc_curr_app->l_tab[i]->v_buf))
         {
             PLC_LOG_ERROR(plc_diag_abort_msg);
-            plc_diag_status |= PLC_DIAG_ERR_APP_CRIT;
+            set_plc_diag_flag(PLC_DIAG_ERR_APP_CRIT, 1);
             plc_app_stop();
         }
         break;
@@ -379,24 +388,24 @@ uint32_t PLC_IOM_LOCAL_SET(uint16_t i)
         if (*(IEC_BOOL *)(plc_curr_app->l_tab[i]->v_buf))
         {
             //No message, user must do it in PLC program.
-            plc_diag_status |= PLC_DIAG_ERR_APP_WARN;
+            set_plc_diag_flag(PLC_DIAG_ERR_APP_WARN, 1);
         }
         else
         {
             //No message, user must do it in PLC program.
-            plc_diag_status &= ~PLC_DIAG_ERR_APP_WARN;
+            clear_plc_diag_flags(PLC_DIAG_ERR_APP_WARN);
         }
         break;
     case PLC_DIAG_Q_INFO://Warning
         if (*(IEC_BOOL *)(plc_curr_app->l_tab[i]->v_buf))
         {
             //No message, user must do it in PLC program.
-            plc_diag_status |= PLC_DIAG_ERR_APP_INFO;
+            set_plc_diag_flag(PLC_DIAG_ERR_APP_INFO, 1);
         }
         else
         {
             //No message, user must do it in PLC program.
-            plc_diag_status &= ~PLC_DIAG_ERR_APP_INFO;
+            clear_plc_diag_flags(PLC_DIAG_ERR_APP_INFO);
         }
 
         break;
@@ -405,5 +414,81 @@ uint32_t PLC_IOM_LOCAL_SET(uint16_t i)
     }
     return 0;
 }
+
+void *led_server(void *params)
+{
+    (void)(params);
+
+    while(true)
+    {
+        struct timeval tv;
+        gettimeofday(&tv, NULL);
+
+        usleep(10*1000);
+
+        if(is_plc_diag_flag_on(PLC_DIAG_Q_WARN)
+            || is_plc_diag_flag_on(PLC_DIAG_ERR_APP_INFO)
+            || is_plc_diag_flag_on(PLC_DIAG_ERR_APP_CRIT)
+            || is_plc_diag_flag_on(PLC_DIAG_Q_CRIT)
+            || is_plc_diag_flag_on(PLC_DIAG_ERR_DEADLINE)
+            || is_plc_diag_flag_on(PLC_DIAG_ERR_INVALID)
+            || is_plc_diag_flag_on(PLC_DIAG_ERR_LOCATION)
+            || is_plc_diag_flag_on(PLC_DIAG_ERR_HW_OTHER))
+        {
+            light(SYS_ERR_LED, 1);
+        }
+
+        if(is_in_dbg_mode())
+        {
+            light(SYS_DBG_LED, 0);
+            continue;
+        }
+
+        if (tv.tv_usec / 10000 >= 97)
+        {
+            light(SYS_DBG_LED, 0);
+        }
+        else if(tv.tv_usec / 10000 >= 47)
+        {
+            light(SYS_DBG_LED, 1);
+        }
+    }
+}
+
+void led_init(void *app)
+{
+    pthread_t thread;
+    int ret = pthread_create(&thread, NULL, led_server, app);
+    if (ret != 0) {
+        printf("Failed to create led server thread.\n");
+        return;
+    }
+    printf("Create led server thread success.\n");
+}
+
 #undef LOCAL_PROTO
 
+
+void set_plc_diag_flags(uint32_t flags)
+{
+     plc_diag_status |= flags;
+}
+
+void set_plc_diag_flag(uint32_t flag, bool on)
+{
+    if(on){
+        plc_diag_status |= flag;
+    }else{
+        plc_diag_status &= ~flag;
+    }
+}
+
+bool is_plc_diag_flag_on(uint32_t flag)
+{
+    return plc_diag_status & flag;
+}
+
+void clear_plc_diag_flags(uint32_t flags)
+{
+    plc_diag_status &= (~flags);
+}
