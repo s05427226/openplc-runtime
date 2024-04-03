@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+enum EType
+{
+    ETYPE_BKM = 0;
+    ETYPE_CPU = 1;
+    ETYPE_DIM = 2;
+    ETYPE_DOM = 3;
+    ETYPE_DIO = 4;
+    ETYPE_IIM = 5;
+    ETYPE_AIM = 6;
+    ETYPE_AOM = 7;
+    ETYPE_AIO = 8;
+    ETYPE_HCM = 9;
+    ETYPE_CMM = 10;
+    ETYPE_SPM = 11;
+    ETYPE_PWM = 12;
+    ETYPE_EIOS = 13;
+}
+
+enum ERegType
+{
+    EREG_I = 0;
+    EREG_Q = 1;
+    EREG_IW = 2;
+    EREG_QW = 3;
+    EREG_M = 4;
+    EREG_MW = 5;
+    EREG_N = 6;
+    EREG_NW = 7;
+    EREG_S = 8;
+    EREG_SW = 9;
+    EREG_T = 10;
+    EREG_C = 11;
+    EREG_V = 12;
+}
+
+message address_desc
+{
+    int32 index = 1;
+    ERegType type = 2;
+    int32 start = 3;
+    int32 num = 4;
+    int32 sigtype = 5;
+}
+
+message eth_desc
+{
+    int32 index = 1;
+    string ip = 2;
+    string netmask = 3;
+    string gateway = 4;
+}
+
+message com_desc
+{
+    int32 index = 1;
+    int32 baud = 2;
+    int32 databit = 3;
+    int32 parity = 4;
+    int32 stopbit = 5;
+    int32 protocol = 6;
+}
+
+message device_desc
+{
+    int32 index = 1;
+    string name = 2;
+    EType type = 3;
+    int32 subtype = 4;
+    int32 flags = 5;
+    repeated address_desc addrs = 6;
+    repeated eth_desc eths = 7;
+    repeated com_desc coms = 8;
+}
+
+message config
+{
+    int32 version = 1;
+    repeated device_desc tests = 2;
+}

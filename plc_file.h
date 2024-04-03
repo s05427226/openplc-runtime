@@ -15,8 +15,8 @@ void get_last_md5(char *md5);
 void get_so_file(char *filename);
 void get_last_so_file(char *filename);
 
-int plc_txt_file_init(char *filename);
-void plc_txt_file_deinit();
-void plc_write_txt_file(char *buffer, uint32_t len);
+int plc_tx_file_init(char *filename);
+void plc_tx_file_deinit(int len);
+void plc_write_tx_file(char *buffer, uint32_t len);
 
 #endif

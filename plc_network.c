@@ -36,7 +36,7 @@ int set_network(const char *ethname, int32_t ip, int32_t mask, int32_t gw)
         if(system(tmp)==-1)
         {
             printf("%s error\n", tmp);
-            return -1;
+            goto out;
         }
     }
 
@@ -48,7 +48,7 @@ int set_network(const char *ethname, int32_t ip, int32_t mask, int32_t gw)
     if(system(tmp)==-1)
     {
         printf("%s error\n", tmp);
-        return -1;
+        goto out;
     }
 
     if(gw)
@@ -60,10 +60,11 @@ int set_network(const char *ethname, int32_t ip, int32_t mask, int32_t gw)
         if(system(tmp)==-1)
         {
             printf("%s error\n", tmp);
-            return -1;
+            goto out;
         }
     }
 
+out:
     memset(tmp, 0, sizeof(tmp));
     sprintf(tmp,"ifconfig %s up", ethname);
     if(system(tmp)==-1)

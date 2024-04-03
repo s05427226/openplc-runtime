@@ -5,24 +5,22 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define BUFFER_LEN 4
-
 #ifdef WIN32
 #define LIB_EXT ".dll"
 #else
 #define LIB_EXT ".so"
 #endif
 
-static FILE *g_tmpBinFile = NULL;
+static FILE *g_prj_bin_file = NULL;
 static char last_so_file[40] = {0};
 
 int plc_file_init(void)
 {
-    if(g_tmpBinFile)
+    if(g_prj_bin_file)
         return 0;
 
-    g_tmpBinFile = fopen("tmp.bin", "wb");
-    if (g_tmpBinFile == NULL)
+    g_prj_bin_file = fopen("tmp.bin", "wb");
+    if (g_prj_bin_file == NULL)
     {
         printf("can't open tmp.bin\n");
         return -1;
@@ -33,23 +31,23 @@ int plc_file_init(void)
 
 void plc_write_file(uint32_t *buffer, uint32_t len)
 {
-    if (g_tmpBinFile)
-        fwrite(buffer, len, 1, g_tmpBinFile);
+    if (g_prj_bin_file)
+        fwrite(buffer, len, 1, g_prj_bin_file);
 }
 
 void plc_write_addition(uint32_t *buffer)
 {
-    if (g_tmpBinFile)
-        fwrite(buffer, sizeof(uint64_t), 1, g_tmpBinFile);
+    if (g_prj_bin_file)
+        fwrite(buffer, sizeof(uint64_t), 1, g_prj_bin_file);
 }
 
 void plc_read_addition(uint32_t num, uint64_t *data)
 {
     (void) num;
-    if (g_tmpBinFile) {
-        int result = fseek(g_tmpBinFile, -4L, SEEK_END);
+    if (g_prj_bin_file) {
+        int result = fseek(g_prj_bin_file, -4L, SEEK_END);
         if (result != 0)
-            fread(data, sizeof(char), 4, g_tmpBinFile);
+            fread(data, sizeof(char), 4, g_prj_bin_file);
     }
 }
 
@@ -57,10 +55,10 @@ extern void removeEntry();
 
 void plc_file_deinit()
 {
-    if(g_tmpBinFile)
+    if(g_prj_bin_file)
     {
-        fclose(g_tmpBinFile);
-        g_tmpBinFile = NULL;
+        fclose(g_prj_bin_file);
+        g_prj_bin_file = NULL;
     }
 
     removeEntry();
@@ -124,14 +122,14 @@ void get_last_so_file(char *filename)
         strcat(filename, "userapp"LIB_EXT);
 }
 
-static FILE *g_txtFile = NULL;
-int plc_txt_file_init(char *filename)
+static FILE *g_binFile = NULL;
+int plc_tx_file_init(char *filename)
 {
-    if(g_txtFile)
+    if(g_binFile)
         return 0;
 
-    g_txtFile = fopen(filename, "w");
-    if (g_txtFile == NULL)
+    g_binFile = fopen(filename, "wb");
+    if (g_binFile == NULL)
     {
         printf("can't open %s, error:%s\n", filename, strerror(errno));
         return -1;
@@ -140,21 +138,29 @@ int plc_txt_file_init(char *filename)
     return 0;
 }
 
-void plc_txt_file_deinit()
+void plc_tx_file_deinit(int len)
 {
-    if(g_txtFile)
+    if(!g_binFile)
+        return;
+
+    fseek(g_binFile, 0, SEEK_END);
+    long file_size = ftell(g_binFile);
+
+    if(file_size > len)
     {
-        fclose(g_txtFile);
-        g_txtFile = NULL;
+        int bytes_to_remove = file_size - len;
+
+        fseek(g_binFile, -bytes_to_remove, SEEK_END);
+        ftruncate(fileno(g_binFile), ftell(g_binFile));
     }
+
+
+    fclose(g_binFile);
+    g_binFile = NULL;
 }
 
-void plc_write_txt_file(char *buffer, uint32_t len)
+void plc_write_tx_file(char *buffer, uint32_t len)
 {
-    if (g_txtFile)
-    {
-        uint32_t min = strlen(buffer);
-        min = min < len ? min : len;
-        fwrite(buffer, min, 1, g_txtFile);
-    }
+    if (g_binFile)
+        fwrite(buffer, len, 1, g_binFile);
 }

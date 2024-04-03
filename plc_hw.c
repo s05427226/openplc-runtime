@@ -29,13 +29,9 @@
 #include <plc_iom.h>
 #include <hw_dio.h>
 
-uint16_t digital_out = 0;
-
-uint8_t *g_u8InputData;
-uint8_t *g_u8OutputData;
-uint8_t *g_u8MemoryData;
-
-uint8_t g_u8Resetflag = 0;
+uint8_t *g_u8_input_data;
+uint8_t *g_u8_output_data;
+uint8_t *g_u8_memory_data;
 
 /*****************************************************************************/
 /* Jumper related stuff. */
@@ -143,9 +139,9 @@ uint8_t PLC_MEMORY_START_ADDR[PLC_MEMORY_LEN] = {
 void plc_dio_init(void)
 {
     //TODO:
-    g_u8InputData = (uint8_t *) PLC_INPUT_START_ADDR;
-    g_u8OutputData = (uint8_t *) PLC_OUTPUT_START_ADDR;
-    g_u8MemoryData = (uint8_t *) PLC_MEMORY_START_ADDR;
+    g_u8_input_data = (uint8_t *) PLC_INPUT_START_ADDR;
+    g_u8_output_data = (uint8_t *) PLC_OUTPUT_START_ADDR;
+    g_u8_memory_data = (uint8_t *) PLC_MEMORY_START_ADDR;
 
     gpio_init();
 }
@@ -183,28 +179,28 @@ void plc_dio_get(uint16_t i)
     case PLC_LSZ_B: {
         if (proto >= PLC_INPUT_MEMORY_SIZE) {
         } else {
-            *(IEC_BYTE *) (plc_curr_app->l_tab[i]->v_buf) = g_u8InputData[proto];
+            *(IEC_BYTE *) (plc_curr_app->l_tab[i]->v_buf) = g_u8_input_data[proto];
         }
         break;
     }
     case PLC_LSZ_W: {
         if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_WORD))) {
         } else {
-            *(IEC_WORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_WORD *) (&g_u8InputData[proto * sizeof(IEC_WORD)]);
+            *(IEC_WORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_WORD *) (&g_u8_input_data[proto * sizeof(IEC_WORD)]);
         }
         break;
     }
     case PLC_LSZ_D: {
         if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_DWORD))) {
         } else {
-            *(IEC_DWORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_DWORD *) (&g_u8InputData[proto * sizeof(IEC_DWORD)]);
+            *(IEC_DWORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_DWORD *) (&g_u8_input_data[proto * sizeof(IEC_DWORD)]);
         }
         break;
     }
     case PLC_LSZ_L: {
         if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_LWORD))) {
         } else {
-            *(IEC_LWORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_LWORD *) (&g_u8InputData[proto * sizeof(IEC_LWORD)]);
+            *(IEC_LWORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_LWORD *) (&g_u8_input_data[proto * sizeof(IEC_LWORD)]);
         }
         break;
     }
@@ -229,9 +225,9 @@ void plc_dio_set(uint16_t i)
         } else {
             bit = (*(IEC_BOOL *) (plc_curr_app->l_tab[i]->v_buf));
             if (bit)
-                g_u8OutputData[proto] |= bit << a_data;
+                g_u8_output_data[proto] |= bit << a_data;
             else
-                g_u8OutputData[proto] &= ~(1 << a_data);
+                g_u8_output_data[proto] &= ~(1 << a_data);
             plc_set_dout(i, bit);
         }
         break;
@@ -239,28 +235,28 @@ void plc_dio_set(uint16_t i)
     case PLC_LSZ_B: {
         if (proto >= PLC_INPUT_MEMORY_SIZE) {
         } else {
-            g_u8OutputData[proto] = *(IEC_BYTE *) (plc_curr_app->l_tab[i]->v_buf);
+            g_u8_output_data[proto] = *(IEC_BYTE *) (plc_curr_app->l_tab[i]->v_buf);
         }
         break;
     }
     case PLC_LSZ_W: {
         if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_WORD))) {
         } else {
-            g_u8OutputData[proto * sizeof(IEC_WORD)] = *(IEC_WORD *) (plc_curr_app->l_tab[i]->v_buf);
+            g_u8_output_data[proto * sizeof(IEC_WORD)] = *(IEC_WORD *) (plc_curr_app->l_tab[i]->v_buf);
         }
         break;
     }
     case PLC_LSZ_D: {
         if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_DWORD))) {
         } else {
-            g_u8OutputData[proto * sizeof(IEC_DWORD)] = *(IEC_DWORD *) (plc_curr_app->l_tab[i]->v_buf);
+            g_u8_output_data[proto * sizeof(IEC_DWORD)] = *(IEC_DWORD *) (plc_curr_app->l_tab[i]->v_buf);
         }
         break;
     }
     case PLC_LSZ_L: {
         if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_LWORD))) {
         } else {
-            g_u8OutputData[proto * sizeof(IEC_LWORD)] = *(IEC_LWORD *) (plc_curr_app->l_tab[i]->v_buf);
+            g_u8_output_data[proto * sizeof(IEC_LWORD)] = *(IEC_LWORD *) (plc_curr_app->l_tab[i]->v_buf);
         }
         break;
     }

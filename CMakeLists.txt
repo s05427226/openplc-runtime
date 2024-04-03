@@ -23,10 +23,13 @@ FILE(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/out")
 SET(plc_exe_out_path "${PROJECT_BINARY_DIR}/out")
 
 FILE(GLOB tmp_src ${PROJECT_SOURCE_DIR}/*.c)
+FILE(GLOB nanopb_src ${PROJECT_SOURCE_DIR}/3rdparty/nanopb/*.c)
 LIST(APPEND plc_srcs ${tmp_src})
+LIST(APPEND plc_srcs ${nanopb_src})
 
 LIST(APPEND plc_includes ${PROJECT_SOURCE_DIR})
 LIST(APPEND plc_includes "${PROJECT_SOURCE_DIR}/lib/C")
+LIST(APPEND plc_includes "${PROJECT_SOURCE_DIR}/3rdparty/nanopb/")
 
 LIST(APPEND plc_compile_flags "-Werror" "-std=c99")
 LIST(APPEND plc_link_flags "-lpthread -lrt")

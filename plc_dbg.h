@@ -167,6 +167,13 @@ typedef struct
     uint32_t   block;
     uint8_t   pgbuf[FRM_SIZE];
 } plc_programmer_t;
+
+typedef struct
+{
+    int32_t   filelen;
+    uint8_t   filename[FRM_SIZE];
+} plc_tx_fileinfo_t;
+
 #pragma pack()
 
 #define PLC_STATE_STOPED 0x55
@@ -186,5 +193,6 @@ extern void dbg_handler(void);
 extern void *dbg_server(void *);
 
 extern void *get_entry();
+void load_config();
 
 #endif /* _PLC_DBG_H_ */

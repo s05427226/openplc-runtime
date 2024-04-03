@@ -4,6 +4,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <pb_decode.h>
+#include "config.pb.h"
+#include "plc_network.h"
 
 #include <plc_config.h>
 #include <plc_backup.h>
@@ -27,13 +30,13 @@ static plc_dbg_proto_t plc_dbg_ctrl = {.state = GET_CMD};
 
 static plc_programmer_t plc_programmer = {.block = 0, .pgbuf = {0, }};
 
-static uint64_t g_uiCheckSum = 0;
-static uint64_t g_uiBlocknum = 0;
-static uint32_t g_uiDownloadStatus = DONWLOAD_NONE;
+static uint64_t g_ui_check_sum = 0;
+static uint64_t g_ui_block_num = 0;
+static uint32_t g_ui_download_status = DONWLOAD_NONE;
 static char g_md5[32] = {0, };
 
-static uint32_t g_uiDownloadFileNameBlock = 0;
-static char g_downloadFileName[1024] = {0, };
+static uint32_t g_ui_download_file_block = 0;
+static plc_tx_fileinfo_t g_download_file_info = {.filelen = 0, .filename = {0, }};
 
 static int g_fd = -1;
 static int g_client = -1;
@@ -177,14 +180,14 @@ void dbg_handler(void)
 
             case DBG_CMD_DOWNLOAD_BLOCKNUM:
                 plc_dbg_ctrl.state = SET_DOWNLOAD_BLOCK;
-                plc_dbg_ctrl.tmp_len = sizeof(g_uiBlocknum);
-                plc_dbg_ctrl.tmp = (uint8_t *) &g_uiBlocknum;
+                plc_dbg_ctrl.tmp_len = sizeof(g_ui_block_num);
+                plc_dbg_ctrl.tmp = (uint8_t *) &g_ui_block_num;
                 break;
 
             case DBG_CMD_DOWNLOAD_CHECKSUM:
                 plc_dbg_ctrl.state = SET_DOWNLOAD_CHECKSUM;
-                plc_dbg_ctrl.tmp_len = sizeof(g_uiCheckSum);
-                plc_dbg_ctrl.tmp = (uint8_t *) &g_uiCheckSum;
+                plc_dbg_ctrl.tmp_len = sizeof(g_ui_check_sum);
+                plc_dbg_ctrl.tmp = (uint8_t *) &g_ui_check_sum;
                 break;
             case DBG_CMD_DOWNLOAD_MD5:
                 plc_dbg_ctrl.state = SET_DOWNLOAD_MD5;
@@ -198,7 +201,7 @@ void dbg_handler(void)
                 plc_file_deinit();
                 PLC_APP = (plc_app_abi_t *) get_entry();
                 if (PLC_APP && plc_app_is_valid()) {
-                    g_uiDownloadStatus = DOWNLOAD_COMPLETE;
+                    g_ui_download_status = DOWNLOAD_COMPLETE;
                     plc_curr_app = PLC_APP;
                     plc_programmer.block = 0;
                     plc_app_cstratup();
@@ -211,26 +214,26 @@ void dbg_handler(void)
                     }
                 } else {
                     plc_curr_app = (plc_app_abi_t *) &plc_app_default;
-                    g_uiDownloadStatus = DOWNLOAD_ERROR;
+                    g_ui_download_status = DOWNLOAD_ERROR;
                 }
 
                 plc_dbg_ctrl.tmp_len = 4;
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
                 //Than Transfer 32 bytes of data
-                plc_dbg_ctrl.data_len = sizeof(g_uiDownloadStatus);
-                plc_dbg_ctrl.data = (uint8_t *) &g_uiDownloadStatus;
+                plc_dbg_ctrl.data_len = sizeof(g_ui_download_status);
+                plc_dbg_ctrl.data = (uint8_t *) &g_ui_download_status;
                 break;
 
             case DBG_CMD_DOWNLOAD_FILE_NAME:
                 plc_dbg_ctrl.state = SET_DOWNLOAD_FILENAME;
-                plc_dbg_ctrl.tmp_len = sizeof(g_downloadFileName);
-                plc_dbg_ctrl.tmp = (uint8_t *)g_downloadFileName;
+                plc_dbg_ctrl.tmp_len = sizeof(g_download_file_info);
+                plc_dbg_ctrl.tmp = (uint8_t *)&g_download_file_info;
                 break;
 
             case DBG_CMD_DOWNLOAD_FILE_NUM:
                 plc_dbg_ctrl.state = SET_DOWNLOAD_FILE_NUM;
-                plc_dbg_ctrl.tmp_len = sizeof(g_uiDownloadFileNameBlock);
-                plc_dbg_ctrl.tmp = (uint8_t *) &g_uiDownloadFileNameBlock;
+                plc_dbg_ctrl.tmp_len = sizeof(g_ui_download_file_block);
+                plc_dbg_ctrl.tmp = (uint8_t *) &g_ui_download_file_block;
                 break;
 
             case DBG_CMD_DOWNLOAD_FILE_DATA:
@@ -239,21 +242,21 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_programmer;
 
                 if(plc_programmer.block == 0)
-                    plc_txt_file_init(g_downloadFileName);
+                    plc_tx_file_init(g_download_file_info.filename);
                 break;
 
             case DBG_CMD_DOWNLOAD_FILE_STATUS:
                 plc_dbg_ctrl.state = PUT_LC_LEN;
 
-                plc_txt_file_deinit();
+                plc_tx_file_deinit(g_download_file_info.filelen);
 
-                g_uiDownloadStatus = DOWNLOAD_COMPLETE;
+                g_ui_download_status = DOWNLOAD_COMPLETE;
 
                 plc_dbg_ctrl.tmp_len = 4;
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
                 //Than Transfer 32 bytes of data
-                plc_dbg_ctrl.data_len = sizeof(g_uiDownloadStatus);
-                plc_dbg_ctrl.data = (uint8_t *) &g_uiDownloadStatus;
+                plc_dbg_ctrl.data_len = sizeof(g_ui_download_status);
+                plc_dbg_ctrl.data = (uint8_t *) &g_ui_download_status;
                 break;
 
             case DBG_CMD_RESET:
@@ -381,7 +384,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                plc_write_addition((uint32_t *) &g_uiBlocknum);
+                plc_write_addition((uint32_t *) &g_ui_block_num);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
@@ -399,7 +402,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                plc_write_addition((uint32_t *) &g_uiCheckSum);
+                plc_write_addition((uint32_t *) &g_ui_check_sum);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
@@ -467,7 +470,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                plc_write_txt_file((char *) &plc_programmer.pgbuf, sizeof(plc_programmer.pgbuf));
+                plc_write_tx_file((char *) &plc_programmer.pgbuf, sizeof(plc_programmer.pgbuf));
 
                 plc_dbg_ctrl.state = GET_CMD;
             }
@@ -828,4 +831,47 @@ bool is_in_dbg_mode()
 void set_dbg_mode(bool dbg)
 {
     plc_dbg_mode = dbg;
+}
+
+void load_config()
+{
+    FILE* file = fopen("xxx.cfg", "rb");
+
+    if (file == NULL)
+    {
+        perror("open xxx.cfg failed");
+        return;
+    }
+
+    fseek(file, 0, SEEK_END);
+    long file_size = ftell(file);
+    rewind(file);
+
+    if(file_size == 0)
+        return;
+
+    uint8_t* buffer = (uint8_t*)malloc(file_size);
+    if (buffer == NULL)
+    {
+        perror("malloc buffer failed");
+        fclose(file);
+        return;
+    }
+
+    fread(buffer, 1, file_size, file);
+    fclose(file);
+
+    config message;
+
+    pb_istream_t stream = pb_istream_from_buffer(buffer, file_size);
+    if (!pb_decode(&stream, config_fields, &message))
+    {
+        perror("pb_decode failed");
+        free(buffer);
+        return;
+    }
+
+    eth_desc *eth = &message.tests[0].eths[0];
+    set_network("eth0", eth->ip, eth->netmask, eth->gateway);
+    free(buffer);
 }

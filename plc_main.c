@@ -108,6 +108,9 @@ int main()
     }
     else
     {
+        //load pb config file
+        load_pb();
+
         //May start the app immediately
         plc_app_start();
     }
