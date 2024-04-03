@@ -10,3 +10,4 @@ rte.depend
 
 rte.pro.user
 .vscode
+CMakeLists.txt.user
