@@ -1,5 +1,6 @@
-#ifdef WIN32
+#ifdef _WIN32
 #include <windows.h>
+#include <stdio.h>
 #else
 #include <dlfcn.h>
 #include <stdio.h>
@@ -10,10 +11,10 @@
 #include "plc_diag.h"
 #include "plc_file.h"
 
-#ifndef WIN32
+#ifndef _WIN32
 void *handle = NULL;
 #else
-HINSTANCE handle = -1;
+HINSTANCE handle = (HINSTANCE)0;
 #endif
 
 void *get_entry()
@@ -21,7 +22,7 @@ void *get_entry()
     char filename[40];
     get_so_file(filename);
 
-#ifndef WIN32
+#ifndef _WIN32
     void *(*entry)();
     handle = dlopen(filename, RTLD_NOW);
     if(!handle)
@@ -53,14 +54,16 @@ void *get_entry()
     }
 
     if (handle != NULL) {
-        FARPROC fnProc = (void *)GetProcAddress(handle, "__entry");
+        void *(*entry_fn)(void);
+        FARPROC fnProc = GetProcAddress(handle, "__entry");
         if (fnProc == NULL) {
             set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 1);
             return NULL;
         }
+        entry_fn = (void *(*)(void))fnProc;
 
         set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 0);
-        return fnProc();
+        return entry_fn();
     }
 
     return NULL;
@@ -72,7 +75,7 @@ void removeEntry()
     if(!handle)
         return;
 
-#ifndef WIN32
+#ifndef _WIN32
     dlclose(handle);
 #else
     FreeLibrary(handle);

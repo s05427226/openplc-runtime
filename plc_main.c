@@ -108,8 +108,12 @@ int main()
     }
     else
     {
+#ifdef _WIN32
+        /* load_pb not available on Windows */
+#else
         //load pb config file
         load_pb();
+#endif
 
         //May start the app immediately
         plc_app_start();

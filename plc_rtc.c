@@ -16,7 +16,18 @@ STM32 example:
 #include <plc_config.h>
 #include <plc_rtc.h>
 #include <stdio.h>
-#include <sys/time.h>
+
+#ifdef _WIN32
+/* Platform stub - no RTC on Windows */
+volatile uint8_t plc_rtc_failure = 0;
+
+void plc_rtc_init(void) { (void)plc_rtc_failure; }
+uint32_t plc_rtc_clken_and_check(void) { return 1; }
+void plc_rtc_dt_set(struct timeval *tv, struct timezone *tz) { (void)tv; (void)tz; }
+void plc_rtc_dt_get(struct tm *time) { (void)time; }
+void plc_rtc_time_get(IEC_TIME *current_time) { (void)current_time; }
+void _plc_rtc_poll(void) {}
+#else
 #include <linux/rtc.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
@@ -169,5 +180,4 @@ void plc_rtc_time_get(IEC_TIME *current_time)
     /* Insert your code here. */
 }
 
-
-
+#endif

@@ -3,10 +3,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "net.h"
-
-#ifdef WIN32
-// #include <mstcpip.h>
+#ifdef _WIN32
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -23,8 +20,9 @@
 #include <sys/time.h>
 #include <unistd.h>
 #define closesocket(s) close(s)
-
 #endif
+
+#include "net.h"
 
 #ifndef FALSE
 #define FALSE 0
@@ -66,7 +64,7 @@ typedef struct tagIcmpHdr
     unsigned short seq;
 } IcmpHdr_t;
 
-#ifdef WIN32
+#ifdef _WIN32
 #define SLEEP_SEC(seconds) \
     do { \
         Sleep(1000 * (seconds)); \
@@ -86,12 +84,12 @@ typedef struct tagIcmpHdr
     } while (0)
 #endif
 
-#ifdef WIN32
+#ifdef _WIN32
 #define InitSocketAddr(pstSockAddr, family, port, addr) \
     do { \
         (pstSockAddr)->sin_family = family; \
         (pstSockAddr)->sin_port = htons(port); \
-        (pstSockAddr)->sin_addr.S_un.S_addr = (addr); \
+        (pstSockAddr)->sin_addr.s_addr = (addr); \
     } while (0)
 #else
 #define InitSocketAddr(pstSockAddr, family, port, addr) \
@@ -112,7 +110,7 @@ static inline char *GetLastErrorStr(void)
 }
 #endif
 
-#ifdef WIN32
+#ifdef _WIN32
 PUBLIC int gettimeofday(struct timeval *tp, void *tzp)
 {
     time_t clock;
@@ -137,7 +135,7 @@ PRIVATE int createSocket(int type)
 {
     int socketFd = INVALID_SOCKET;
 
-#ifdef WIN32
+#ifdef _WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
 #endif
@@ -156,7 +154,7 @@ PRIVATE int setSockOptReuseAddr(int fd)
     int ret = 0;
     int on = 1;
 
-    ret = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+    ret = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const void *) &on, sizeof(on));
     if (-1 == ret) {
         DebugPrint("setsockopt REUSEADDR fail:%d", GetLastError());
         return -1;
@@ -166,7 +164,7 @@ PRIVATE int setSockOptReuseAddr(int fd)
 
 PRIVATE int setSockOptBindIntf(int fd, char *pInfName)
 {
-#ifndef WIN32
+#ifndef _WIN32
     int ret = 0;
 
     ret = setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, pInfName, strlen(pInfName));
@@ -183,7 +181,7 @@ PUBLIC int SetSockOptBroadcast(int fd)
     int ret = 0;
     int broadcast = 1;
 
-    ret = setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast));
+    ret = setsockopt(fd, SOL_SOCKET, SO_BROADCAST, (const void *) &broadcast, sizeof(broadcast));
     if (-1 == ret) {
         DebugPrint("setsockopt BROADCAST fail:%d", GetLastError());
         return -1;
@@ -246,7 +244,7 @@ PUBLIC int SetTcpNoDelay(int fd)
     int ret = 0;
     int on = 1;
 
-    ret = setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
+    ret = setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const void *) &on, sizeof(on));
     if (-1 == ret) {
         DebugPrint("setsockopt TCP_NODELAY fail:%d", GetLastError());
         return -1;
@@ -257,7 +255,7 @@ PUBLIC int SetTcpNoDelay(int fd)
 PUBLIC int SetSockSendBufSize(int fd, int size)
 {
     int ret = 0;
-    ret = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (void *) &size, sizeof(int));
+    ret = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (const void *) &size, sizeof(int));
     if (0 != ret) {
         return -1;
     }
@@ -267,7 +265,7 @@ PUBLIC int SetSockSendBufSize(int fd, int size)
 PUBLIC int SetSockRecvBufSize(int fd, int size)
 {
     int ret = 0;
-    ret = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (void *) &size, sizeof(int));
+    ret = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const void *) &size, sizeof(int));
 
     if (0 != ret) {
         return -1;
@@ -404,7 +402,7 @@ PUBLIC int CreateTcpSvrSocket(char *srcaddr, unsigned short port)
     unsigned long bindaddr = INADDR_NONE;
     int sin_size;
 
-#ifdef WIN32
+#ifdef _WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
 #endif
@@ -413,8 +411,8 @@ PUBLIC int CreateTcpSvrSocket(char *srcaddr, unsigned short port)
     tcpsvr_addr.sin_family = AF_INET;
     tcpsvr_addr.sin_port = htons(port);
     bindaddr = ((NULL == srcaddr) ? htonl(INADDR_ANY) : inet_addr(srcaddr));
-#ifdef WIN32
-    tcpsvr_addr.sin_addr.S_un.S_addr = bindaddr;
+#ifdef _WIN32
+    tcpsvr_addr.sin_addr.s_addr = bindaddr;
 #else //defined(linux)
     tcpsvr_addr.sin_addr.s_addr = bindaddr;
 #endif
@@ -425,10 +423,10 @@ PUBLIC int CreateTcpSvrSocket(char *srcaddr, unsigned short port)
 
     setSockOptReuseAddr(server_sockfd);
 
-#ifdef WIN32
+#ifdef _WIN32
     {
         int timeOut = 1000;
-        setsockopt(sRawSocket, SOL_SOCKET, SO_RCVTIMEO, (char *) &timeOut, sizeof(int));
+        setsockopt(server_sockfd, SOL_SOCKET, SO_RCVTIMEO, (void *) &timeOut, sizeof(int));
     }
 #else
     {
@@ -455,7 +453,7 @@ PUBLIC int CreateTcpClientSocket(char *remote_addr, unsigned short remote_port)
     struct sockaddr_in tcpsvr_addr;
     unsigned long bindaddr = INADDR_NONE;
 
-#ifdef WIN32
+#ifdef _WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
 #endif
@@ -464,8 +462,8 @@ PUBLIC int CreateTcpClientSocket(char *remote_addr, unsigned short remote_port)
     tcpsvr_addr.sin_family = AF_INET;
     tcpsvr_addr.sin_port = htons(remote_port);
     bindaddr = (remote_addr == NULL) ? inet_addr("127.0.0.1") : inet_addr(remote_addr);
-#ifdef WIN32
-    tcpsvr_addr.sin_addr.S_un.S_addr = bindaddr;
+#ifdef _WIN32
+    tcpsvr_addr.sin_addr.s_addr = bindaddr;
 #else //defined(linux)
     tcpsvr_addr.sin_addr.s_addr = bindaddr;
 #endif
@@ -484,29 +482,18 @@ end:
     return tSock;
 }
 
-#ifdef WIN32
+#ifdef _WIN32
 PUBLIC int SocketSetKeepAlive(int fd)
 {
-    int ret;
-    int alive;
-    struct tcp_keepalive kavars[1] = {
-        1,
-        10 * 1000, /* 10 seconds */
-        5 * 1000   /* 5 seconds */
-    };
+    int ret = 0;
+    int alive = 1;
 
     /* Set: use keepalive on fd */
-    alive = 1;
-    if (setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, (const char *) &alive, sizeof(alive)) != 0) {
+    if (setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, (const void *) &alive, sizeof(alive)) != 0) {
         DebugPrint("Set keep alive error: %s.\n", strerror(errno));
         return -1;
     }
-    if (WSAIoctl(fd, SIO_KEEPALIVE_VALS, kavars, sizeof(kavars), NULL, sizeof(int), &ret, NULL, NULL)
-        != 0) {
-        DebugPrint("Set keep alive error: %s.\n", strerror(WSAGetLastError()));
-        return -1;
-    }
-    return 0;
+    return ret;
 }
 #else
 int SocketSetKeepAlive(int fd)
@@ -547,7 +534,7 @@ PRIVATE int createIcmpSocket(char *pSrcAddr, unsigned short port)
     struct sockaddr_in srcAddr;
     unsigned long bindaddr = INADDR_NONE;
 
-#ifdef WIN32
+#ifdef _WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
 #endif
@@ -555,8 +542,8 @@ PRIVATE int createIcmpSocket(char *pSrcAddr, unsigned short port)
     srcAddr.sin_family = AF_INET;
     srcAddr.sin_port = htons(port);
     bindaddr = ((NULL == pSrcAddr) ? htonl(INADDR_ANY) : inet_addr(pSrcAddr));
-#ifdef WIN32
-    srcAddr.sin_addr.S_un.S_addr = bindaddr;
+#ifdef _WIN32
+    srcAddr.sin_addr.s_addr = bindaddr;
 #else //defined(linux)
     srcAddr.sin_addr.s_addr = bindaddr;
 #endif
@@ -636,7 +623,7 @@ PUBLIC int Ping(char *pLocalAddr,
         return -2;
     }
 
-#ifdef WIN32
+#ifdef _WIN32
     {
         int timeOut = 1000;
         setsockopt(sRawSocket, SOL_SOCKET, SO_RCVTIMEO, (char *) &timeOut, sizeof(int));
@@ -656,10 +643,10 @@ PUBLIC int Ping(char *pLocalAddr,
         initIcmpPackage(&sendIcmp, nSeq);
         nSeq++;
         ret = sendto(sRawSocket,
-                     &sendIcmp,
+                     (const void *) &sendIcmp,
                      sizeof(IcmpHdr_t),
                      0,
-                     (struct sockaddr *) &dstAddr,
+                     (const struct sockaddr *) &dstAddr,
                      sizeof(struct sockaddr_in));
         if (-1 == ret) {
             DebugPrint("sendto fail: %d\r\n", GetLastError());

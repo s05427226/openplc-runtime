@@ -18,7 +18,11 @@
 #include <plc_rtc.h>
 #include <plc_wait_tmr.h>
 
+#ifdef _WIN32
+/* No pthread on Windows */
+#else
 #include <pthread.h>
+#endif
 
 #include "hw_dio.h"
 
@@ -457,6 +461,10 @@ void *led_server(void *params)
 
 void led_init(void *app)
 {
+#ifdef _WIN32
+    /* No threading on Windows - placeholder */
+    (void)app;
+#else
     pthread_t thread;
     int ret = pthread_create(&thread, NULL, led_server, app);
     if (ret != 0) {
@@ -464,6 +472,7 @@ void led_init(void *app)
         return;
     }
     printf("Create led server thread success.\n");
+#endif
 }
 
 #undef LOCAL_PROTO

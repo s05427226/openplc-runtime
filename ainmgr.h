@@ -3,7 +3,14 @@
 #ifndef _AIN_MGR_H_
 #define _AIN_MGR_H_
 
+#ifdef __MINGW32__
+typedef unsigned char __u8;
+typedef unsigned short __u16;
+typedef unsigned int __u32;
+typedef unsigned long long __u64;
+#else
 #include <linux/types.h>
+#endif
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>

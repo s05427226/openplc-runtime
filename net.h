@@ -1,7 +1,10 @@
 #ifndef _NET_H_
 #define _NET_H_
 
-#ifdef WIN32
+/* On Windows, these headers are included in net.c to avoid
+   conflicting with IEC type typedefs in iec_types_all.h. */
+#ifdef _WIN32
+struct in_addr;
 #else
 #include <arpa/inet.h>
 #include <errno.h>
@@ -22,7 +25,7 @@
 extern "C" {
 #endif
 
-#ifdef WIN32
+#ifdef _WIN32
 /*
 	Use PUBLIC on function declarations and definitions (*.c and *.h).
 	*/

@@ -1,6 +1,16 @@
 #include <net.h>
 
+#ifdef _WIN32
+/* Windows compatibility */
+struct sockaddr {
+    unsigned short sa_family;
+    char sa_data[14];
+};
+#define PR_SET_NAME 0
+#define prctl(x, y) ((void)(x), (void)(y))
+#else
 #include <pthread.h>
+#endif
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -85,6 +95,10 @@ void dbg_init(void)
     plc_dbg_ctrl.timer = 0;
     plc_dbg_ctrl.data_hook = (void (*)(void)) 0;
 
+#ifdef _WIN32
+    /* No threading on Windows - call handler directly */
+    dbg_handler();
+#else
     pthread_t thread;
     int ret = pthread_create(&thread, NULL, dbg_server, NULL);
     if (ret != 0) {
@@ -92,15 +106,9 @@ void dbg_init(void)
         return;
     }
     printf("Create dbg server thread success.\n");
+#endif
 }
 
-#ifdef WIN32
-struct sockaddr
-{
-    unsigned short sa_family; // address family (e.g. AF_INET, AF_INET6)
-    char sa_data[14];         // socket address data
-};
-#endif
 
 void dbg_handler(void)
 {

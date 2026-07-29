@@ -2,6 +2,7 @@
 #define _PLC_DIAG_H_
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #define PLC_DIAG_ERR_HSE 0x001
 #define PLC_DIAG_ERR_LSE 0x002

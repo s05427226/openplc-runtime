@@ -1,6 +1,9 @@
 #include "ainmgr.h"
+#ifdef _WIN32
+/* Stub - SPI/AI not available on Windows */
+int open_adc(void) { return -1; }
+#else
 #include <sys/ioctl.h>
-#include <linux/types.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -241,3 +244,4 @@ void * AIthread(void *lp)
         usleep(20000);
 	}
 }
+#endif

@@ -5,7 +5,12 @@
 #include <string.h>
 #include <stdlib.h>
 
-#ifdef WIN32
+#ifdef _WIN32
+#include <direct.h>
+#include <fcntl.h>
+#ifndef ftruncate
+#define ftruncate(fd, len) _chsize((int)fd, (long)(len))
+#endif
 #define LIB_EXT ".dll"
 #else
 #define LIB_EXT ".so"
@@ -151,7 +156,7 @@ void plc_tx_file_deinit(int len)
         int bytes_to_remove = file_size - len;
 
         fseek(g_binFile, -bytes_to_remove, SEEK_END);
-        ftruncate(fileno(g_binFile), ftell(g_binFile));
+        ftruncate(g_binFile->_file, ftell(g_binFile));
     }
 
 
