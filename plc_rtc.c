@@ -1,4 +1,4 @@
-/******************************************************************************
+﻿/******************************************************************************
 *                   This file contains RTC related stuff.                     *
 *  You can use src/bsp/common/stm32/f2/plc_rtc.c as reference implementation. *
 ******************************************************************************/
@@ -16,23 +16,34 @@ STM32 example:
 #include <plc_config.h>
 #include <plc_rtc.h>
 #include <stdio.h>
-
+#include <string.h>
 #ifdef _WIN32
-/* Platform stub - no RTC on Windows */
-volatile uint8_t plc_rtc_failure = 0;
+#include <time.h>
 
-void plc_rtc_init(void) { (void)plc_rtc_failure; }
-uint32_t plc_rtc_clken_and_check(void) { return 1; }
-void plc_rtc_dt_set(struct timeval *tv, struct timezone *tz) { (void)tv; (void)tz; }
-void plc_rtc_dt_get(struct tm *time) { (void)time; }
-void plc_rtc_time_get(IEC_TIME *current_time) { (void)current_time; }
-void _plc_rtc_poll(void) {}
+/* NOTE: windows.h must NOT be included in this file: its BOOL/DWORD/DATE
+ * typedefs clash with the IEC types pulled in through plc_config.h (see the
+ * note in iec_types_all.h). Only the single kernel32 API used to set the
+ * system clock is declared here. */
+typedef struct _plc_rtc_systemtime {
+    unsigned short wYear;
+    unsigned short wMonth;
+    unsigned short wDayOfWeek;
+    unsigned short wDay;
+    unsigned short wHour;
+    unsigned short wMinute;
+    unsigned short wSecond;
+    unsigned short wMilliseconds;
+} plc_rtc_systemtime_t;
+
+__declspec(dllimport) int __stdcall SetLocalTime(const plc_rtc_systemtime_t *lpSystemTime);
 #else
+#include <sys/time.h>
 #include <linux/rtc.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 
 /*****************************************************************************/
 /* Add project specific includes here. */
@@ -60,6 +71,10 @@ uint32_t plc_rtc_clken_and_check(void)
 /* This function is called when we need to init/reset the RTC. */
 void plc_rtc_init()
 {
+#ifdef _WIN32
+    /* The Windows system clock already behaves as a battery-backed RTC. */
+    return;
+#else
     struct rtc_time rtc_tm;
     struct timeval tv;
 
@@ -85,12 +100,36 @@ void plc_rtc_init()
         perror("settimeofday failed!");
         return;
     }
+#endif
 }
 
 /*---------------------------------------------------------------------------*/
 /* This function is called when we need to change date/time. */
 void plc_rtc_dt_set(struct timeval *tv, struct timezone *tz)
 {
+#ifdef _WIN32
+    (void)tz;
+    if (tv == NULL)
+        return;
+
+    /* Set the local system clock via the CRT calendar time. */
+    time_t sec = (time_t)tv->tv_sec;
+    struct tm *lt = localtime(&sec);
+    if (lt == NULL)
+        return;
+
+    plc_rtc_systemtime_t st;
+    memset(&st, 0, sizeof(st));
+    st.wYear         = (unsigned short)(lt->tm_year + 1900);
+    st.wMonth        = (unsigned short)(lt->tm_mon + 1);
+    st.wDay          = (unsigned short)lt->tm_mday;
+    st.wHour         = (unsigned short)lt->tm_hour;
+    st.wMinute       = (unsigned short)lt->tm_min;
+    st.wSecond       = (unsigned short)lt->tm_sec;
+    st.wMilliseconds = 0;
+
+    SetLocalTime(&st);
+#else
     if(settimeofday (tv, tz) < 0) {
         perror("Set system datatime error!");
         return;
@@ -118,6 +157,7 @@ void plc_rtc_dt_set(struct timeval *tv, struct timezone *tz)
         perror("ioctl RTC_SET_TIME!");
     }
     close(rtc_fd);
+#endif
 }
 
 /*---------------------------------------------------------------------------*/
@@ -126,10 +166,17 @@ This function is called when we need to get current date/time.
 
 Time is written to *time variable.
  */
-void plc_rtc_dt_get(struct tm* time)
+void plc_rtc_dt_get(struct tm* tm_out)
 {
-    (void)time; /*A pointer to date/time buffer variable.*/
+    if (tm_out == NULL)
+        return;
 
+#ifdef _WIN32
+    time_t now = time(NULL);
+    struct tm *lt = localtime(&now);
+    if (lt != NULL)
+        *tm_out = *lt;
+#else
     struct rtc_time rtc_tm;
 
     int rtc_fd = open("/dev/rtc0", O_RDWR);
@@ -147,15 +194,13 @@ void plc_rtc_dt_get(struct tm* time)
 
     close(rtc_fd);
 
-    if(time)
-    {
-        time->tm_hour = rtc_tm.tm_hour;
-        time->tm_mday = rtc_tm.tm_mday;
-        time->tm_mon = rtc_tm.tm_mon;
-        time->tm_year = rtc_tm.tm_year;
-        time->tm_min = rtc_tm.tm_min;
-        time->tm_sec = rtc_tm.tm_sec;
-    }
+    tm_out->tm_hour = rtc_tm.tm_hour;
+    tm_out->tm_mday = rtc_tm.tm_mday;
+    tm_out->tm_mon = rtc_tm.tm_mon;
+    tm_out->tm_year = rtc_tm.tm_year;
+    tm_out->tm_min = rtc_tm.tm_min;
+    tm_out->tm_sec = rtc_tm.tm_sec;
+#endif
 }
 
 /*---------------------------------------------------------------------------*/
@@ -179,5 +224,3 @@ void plc_rtc_time_get(IEC_TIME *current_time)
 {
     /* Insert your code here. */
 }
-
-#endif

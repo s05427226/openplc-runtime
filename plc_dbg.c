@@ -1,4 +1,4 @@
-#include <net.h>
+﻿#include <net.h>
 
 #ifdef _WIN32
 /* Windows compatibility */
@@ -795,7 +795,7 @@ void *dbg_server(void *params)
     struct sockaddr client_addr;
     int size = sizeof(client_addr);
 
-#ifndef WIN32
+#ifndef _WIN32
     prctl(PR_SET_NAME, "dbg");
 #endif
 

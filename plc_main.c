@@ -31,6 +31,20 @@ const char plc_hw_err_msg[] = "PLC hardware is damaged!!!";
 #define PLC_RESET_HOOK() do{}while(0)
 #endif
 
+/*
+ * load_pb() is supposed to load the optional protobuf device configuration
+ * (network/serial settings, see config.proto / config.pb.c). That feature is
+ * not wired up in this runtime, so provide a weak no-op: a real implementation
+ * linked into the firmware will automatically override it.
+ */
+#if defined(__GNUC__)
+__attribute__((weak))
+#endif
+void load_pb(void)
+{
+    return;
+}
+
 int main()
 {
     PLC_DISABLE_INTERRUPTS();

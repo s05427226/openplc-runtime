@@ -1,4 +1,4 @@
-#include <stdio.h>
+﻿#include <stdio.h>
 #include <string.h>  /* required for memcpy() */
 #include <fcntl.h>
 #include <unistd.h>
@@ -6,6 +6,46 @@
 
 #include "hw_dio.h"
 #include "plc_abi.h"
+
+#ifdef _WIN32
+/*----------------------------------------------------------------------------
+ * Windows/native build: no sysfs GPIO. Provide safe no-op stubs so the
+ * runtime can be used (and debugged) on a development machine. The real
+ * implementations below target Linux /sys/class/gpio.
+ *--------------------------------------------------------------------------*/
+int gpio_export(int pin)               { (void)pin; return 0; }
+int gpio_unexport(int pin)             { (void)pin; return 0; }
+int gpio_direction(int pin, int dir)   { (void)pin; (void)dir; return 0; }
+int gpio_write(int pin, int value, int ioflag)
+{
+    (void)pin; (void)value; (void)ioflag;
+    return 0;
+}
+int gpio_read(int pin, int ioflag)
+{
+    (void)pin; (void)ioflag;
+    return 0;
+}
+
+void gpio_init()   { return; }
+void gpio_deinit() { return; }
+
+void light(unsigned int no, unsigned int onlag)
+{
+    (void)no;
+    (void)onlag;
+}
+
+void wd_enable(void)      { return; }
+void wd_disable(void)     { return; }
+void wd_reset(char val)   { (void)val; }
+
+unsigned char get_hard_sw(void)
+{
+    /* "Unknown/run" position: debug jumper stays inactive on the PC. */
+    return 2;
+}
+#else
 
 #define GPIO_SWT_D1     200	//PG.8
 #define GPIO_SWT_D2     199	//PG.7
@@ -263,3 +303,4 @@ unsigned char get_hard_sw(void)
     else
         return 2;
 }
+#endif /* _WIN32 */

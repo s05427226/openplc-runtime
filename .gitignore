@@ -1,6 +1,10 @@
 # Xmake cache
 .xmake/
+
+# CMake build directories
 build/
+build-*/
+out/
 
 # MacOS Cache
 .DS_Store
@@ -12,3 +16,5 @@ rte.pro.user
 .vscode
 CMakeLists.txt.user
 .stash
+CMakeCache.txt
+*.user
