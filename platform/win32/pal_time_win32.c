@@ -6,9 +6,12 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
 
 static LARGE_INTEGER _freq;
+static TIMECAPS      _tc;
 static int           _freq_ok = 0;
+static int           _period_set = 0;
 
 static void _init_freq(void)
 {
@@ -16,6 +19,26 @@ static void _init_freq(void)
     {
         _freq_ok = 1;
         QueryPerformanceFrequency(&_freq);
+    }
+}
+
+/*
+ * The Windows scheduler has a default timer resolution of 15.6 ms, which
+ * turns Sleep(1) into a 15 ms sleep. A PLC runtime polls its buses and LEDs
+ * with millisecond granularity, so the resolution is raised once at start up.
+ */
+static void _init_period(void)
+{
+    if (!_period_set)
+    {
+        _period_set = 1;
+        if (timeGetDevCaps(&_tc, sizeof(_tc)) == TIMERR_NOERROR)
+        {
+            if (_tc.wPeriodMin > 0)
+            {
+                timeBeginPeriod(_tc.wPeriodMin);
+            }
+        }
     }
 }
 
@@ -47,6 +70,7 @@ uint64_t pal_time_us(void)
 
 void pal_sleep_ms(uint32_t ms)
 {
+    _init_period();
     Sleep((DWORD)ms);
 }
 

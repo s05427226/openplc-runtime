@@ -23,9 +23,10 @@ extern "C" {
  *   Consecutive Frame  0x2N                N = sequence 0..15 + 7 bytes
  *   Flow Control       0x30 [BS] [STmin]   CTS / WAIT / OVERFLOW
  *
- * The receiver answers a First Frame with Flow Control "continue to send"
- * (BS = 0, i.e. no further flow control), so a point to point link needs one
- * extra frame per transfer and nothing else.
+ * The receiver answers a First Frame with Flow Control "continue to send",
+ * carrying a block size (BS) of consecutive frames it accepts before it wants
+ * to see another FC. With BS = 0 the sender would blast the whole transfer
+ * without pausing, so the default is a small block.
  *
  * The CAN identifier encodes the addressing so that hardware acceptance
  * filtering works and frames are self describing on the bus:

@@ -39,9 +39,7 @@
 
 static int ib_can_tp_put(ib_can_tp_t *tp, const ib_can_frame_t *f)
 {
-    int rc = tp->can->send(tp->can, f);
-
-    if (rc < 0) {
+    if (tp->can->send(tp->can, f) < 0) {
         return IB_EIO;
     }
     tp->tx_frames++;
@@ -344,7 +342,10 @@ static int ib_can_tp_tinit(ib_transport_t *t, uint8_t node)
 
 static int ib_can_tp_tsend(ib_transport_t *t, const uint8_t *buf, uint16_t len)
 {
-    return ib_can_tp_send((ib_can_tp_t *)t->ctx, buf, len);
+    int rc = ib_can_tp_send((ib_can_tp_t *)t->ctx, buf, len);
+    if (rc < 0) {
+    }
+    return rc;
 }
 
 static int ib_can_tp_trecv(ib_transport_t *t, uint8_t *buf, uint16_t cap,

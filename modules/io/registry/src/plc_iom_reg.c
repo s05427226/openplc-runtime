@@ -10,6 +10,8 @@
 #include <plc/plc_hw.h>
 #include <plc/plc_iom.h>
 
+#include <plc/ib/ib_iom.h>
+
 /*****************************************************************************/
 /* Add project specific includes here. */
 
@@ -38,6 +40,7 @@ must be registered here.
 */
 
 PLC_IOM_METH_DECLS(plc_dio);
+PLC_IOM_METH_DECLS(ib_iom);
 
 const plc_io_metods_t plc_iom_registry[] =
 {
@@ -45,6 +48,7 @@ const plc_io_metods_t plc_iom_registry[] =
     Use PLC_IOM_RECORD(plc_something) here to register your PLC drivers.
     */
     PLC_IOM_RECORD(plc_dio),
+    PLC_IOM_RECORD(ib_iom),
 };
 
 /*****************************************************************************/
@@ -67,6 +71,8 @@ uint8_t mid_from_pid(uint16_t proto)
     /*Insert your code here.*/
     case 0:
         return 0;
+    case IB_IOM_PROTO:
+        return 1;
     /*Don't delete this case!*/
     default:
         return PLC_IOM_MID_ERROR;

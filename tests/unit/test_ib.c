@@ -261,9 +261,9 @@ static void test_msg_helpers(void)
 
     hb.uptime_ms = 0x01020304u;
     hb.state = IB_STATE_RUN;
-    hb.fw_major = 4; hb.fw_minor = 0; hb.fw_patch = 1;
+    hb.fw_major = 4; hb.fw_minor = 0;
     n = ib_msg_pack_heartbeat(&hb, buf, sizeof(buf));
-    CHECK(n == 8);
+    CHECK(n == 7);
     CHECK(ib_msg_unpack_heartbeat(buf, (uint16_t)n, &hb) == IB_OK);
     CHECK(hb.uptime_ms == 0x01020304u);
     CHECK(hb.state == IB_STATE_RUN);

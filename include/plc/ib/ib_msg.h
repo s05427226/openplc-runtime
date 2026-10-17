@@ -31,6 +31,9 @@ extern "C" {
 
 /*---------------------------------------------------------------------------*/
 /* IB_MSG_HEARTBEAT                                                           */
+/*                                                                           */
+/* Sent as a broadcast, so it has to fit into a single CAN frame - hence the */
+/* 7 byte payload. The patch level is available through IB_MSG_CONFIG.       */
 /*---------------------------------------------------------------------------*/
 typedef struct
 {
@@ -38,10 +41,9 @@ typedef struct
     uint8_t  state;       /* IB_STATE_*                                     */
     uint8_t  fw_major;
     uint8_t  fw_minor;
-    uint8_t  fw_patch;
 } ib_msg_heartbeat_t;
 
-#define IB_MSG_HEARTBEAT_LEN 8u
+#define IB_MSG_HEARTBEAT_LEN 7u
 
 /*---------------------------------------------------------------------------*/
 /* IB_MSG_IO_IMAGE                                                            */

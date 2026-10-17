@@ -13,6 +13,7 @@
 #include <plc/pal/pal_time.h>
 #include <plc/pal/pal_thread.h>
 #include <plc/pal/pal_mutex.h>
+#include <plc/pal/pal_yield.h>
 #include <plc/pal/pal_socket.h>
 #include <plc/pal/pal_dl.h>
 #include <plc/pal/pal_file.h>

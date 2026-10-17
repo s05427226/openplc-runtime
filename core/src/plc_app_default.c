@@ -438,3 +438,14 @@ void plc_app_cstratup(void)
         func++;
     }
 }
+
+/*
+ * The application currently loaded into the runtime.
+ *
+ * Defined here rather than in main() so that every module linking against
+ * plc_core sees the same instance - the IO manager, the debug server and the
+ * remote I/O driver all read it.
+ */
+plc_app_abi_t *plc_curr_app = (plc_app_abi_t *)&plc_app_default;
+plc_app_abi_t *PLC_APP      = (plc_app_abi_t *)&plc_app_default;
+

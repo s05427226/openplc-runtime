@@ -16,8 +16,7 @@
 #include <plc_file.h>
 
 unsigned char plc_state = PLC_STATE_STOPED;
-plc_app_abi_t *plc_curr_app = (plc_app_abi_t *)&plc_app_default;
-plc_app_abi_t *PLC_APP = (plc_app_abi_t *)&plc_app_default;
+/* plc_curr_app and PLC_APP live in plc_app_default.c, see the note there. */
 
 extern bool plc_app_is_valid(void);
 extern void plc_app_cstratup(void);

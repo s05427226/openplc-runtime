@@ -35,6 +35,13 @@ extern "C" {
 #define IB_PAYLOAD_MAX 240u
 #define IB_PKT_MAX     ((uint16_t)(IB_HDR_LEN + IB_PAYLOAD_MAX + IB_CRC_LEN))
 
+/*
+ * The smallest possible packet is 9 bytes (header + CRC), which already
+ * exceeds the 8 byte payload of a CAN data frame. Every transfer is
+ * therefore segmented by the ISO-TP layer, see ib_can.h.
+ */
+#define IB_PKT_MIN     ((uint16_t)(IB_HDR_LEN + IB_CRC_LEN))
+
 /* Node addressing: 4 bit ids, 0..14 unicast, 15 broadcast. */
 #define IB_NODE_MAX    0x0Fu
 #define IB_NODE_BCAST  0x0Fu

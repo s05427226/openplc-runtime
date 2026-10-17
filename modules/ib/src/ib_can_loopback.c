@@ -102,14 +102,17 @@ static int ib_lb_send(ib_can_if_t *can, const ib_can_frame_t *frame)
 static int ib_lb_recv(ib_can_if_t *can, ib_can_frame_t *frame, uint32_t timeout_ms)
 {
     ib_lb_ctx_t *ctx = (ib_lb_ctx_t *)can->ctx;
-    uint32_t     waited = 0;
+    uint64_t     deadline;
 
     if (ctx == NULL) {
         return IB_EARG;
     }
 
+    deadline = pal_time_ms() + timeout_ms;
+
     while (true) {
         bool got;
+        uint64_t now;
 
         pal_mutex_lock(&ctx->ch->lock);
         got = ib_lb_pop(&ctx->ch->ep[ctx->self], frame);
@@ -118,11 +121,19 @@ static int ib_lb_recv(ib_can_if_t *can, ib_can_frame_t *frame, uint32_t timeout_
         if (got) {
             return 1;
         }
-        if (waited >= timeout_ms) {
+
+        now = pal_time_ms();
+        if (now >= deadline) {
             return 0;                    /* timeout                       */
         }
-        pal_sleep_ms(1);
-        waited++;
+
+        /*
+         * Yield rather than sleep: a sleep would add a full millisecond of
+         * dead time to every frame, which is far more than the exchange
+         * itself costs. The channel only exists on the host and in the PC
+         * simulation, where a short spin is acceptable.
+         */
+        pal_yield();
     }
 }
 

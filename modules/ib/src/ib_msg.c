@@ -53,7 +53,6 @@ int ib_msg_pack_heartbeat(const ib_msg_heartbeat_t *m, uint8_t *buf, uint16_t ca
     buf[4] = m->state;
     buf[5] = m->fw_major;
     buf[6] = m->fw_minor;
-    buf[7] = m->fw_patch;
     return (int)IB_MSG_HEARTBEAT_LEN;
 }
 
@@ -70,7 +69,6 @@ int ib_msg_unpack_heartbeat(const uint8_t *buf, uint16_t len, ib_msg_heartbeat_t
     m->state     = buf[4];
     m->fw_major  = buf[5];
     m->fw_minor  = buf[6];
-    m->fw_patch  = buf[7];
     return IB_OK;
 }
 

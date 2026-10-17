@@ -21,4 +21,16 @@
 /* Analog outputs */
 #define PLC_AO_NUM    2
 
+/*
+ * Remote I/O over the internal bus (PLCIB).
+ *
+ * Off by default: the PC simulation has no CAN controller, so the driver
+ * would never see its peer. Turn it on together with an in process peer
+ * (see modules/ib/src/ib_slave.c) to exercise the protocol on the host.
+ */
+/* #define IB_IOM_ENABLED   1 */
+/* #define IB_IOM_NODE      1 */
+/* #define IB_IOM_PEER      2 */
+/* #define IB_IOM_CYCLE_MS  20 */
+
 #endif /* _PLC_BOARD_CONFIG_H_ */

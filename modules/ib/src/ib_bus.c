@@ -236,6 +236,7 @@ int ib_bus_request(ib_bus_t *bus, ib_pkt_t *req, ib_pkt_t *resp, uint32_t timeou
 {
     uint8_t  my_seq;
     uint16_t try;
+    bool     check_src;
     int      rc;
 
     if ((bus == NULL) || (req == NULL)) {
@@ -247,6 +248,14 @@ int ib_bus_request(ib_bus_t *bus, ib_pkt_t *req, ib_pkt_t *resp, uint32_t timeou
     my_seq     = req->seq;
     req->flags |= IB_FLAG_ACK_REQ;
     bus->tx_seq++;
+
+    /*
+     * A unicast answer must also come from the node we asked. Sequence
+     * numbers are per node and wrap at 256, so matching on the sequence
+     * alone would let an unsolicited packet (a heartbeat for instance) be
+     * mistaken for the response.
+     */
+    check_src = (req->dst != IB_NODE_BCAST);
 
     for (try = 0; try <= bus->retries; try++) {
         uint32_t waited = 0;
@@ -293,7 +302,7 @@ int ib_bus_request(ib_bus_t *bus, ib_pkt_t *req, ib_pkt_t *resp, uint32_t timeou
                 continue;
             }
 
-            if (rsp.seq == my_seq) {
+            if ((rsp.seq == my_seq) && (!check_src || (rsp.src == req->dst))) {
                 bus->rx_ok++;
                 if (resp != NULL) {
                     *resp = rsp;

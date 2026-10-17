@@ -28,6 +28,10 @@ PLC_ADD_LIBRARY(plc_pal
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 IF(PLC_PLATFORM STREQUAL "win32")
+    # ws2_32 : winsock (modules/comm/net)
+    # winmm  : timeBeginPeriod / timeGetDevCaps, the runtime polls with
+    #          millisecond granularity and the default 15.6 ms Windows timer
+    #          resolution would make every Sleep(1) take 15 ms
     TARGET_LINK_LIBRARIES(plc_pal PUBLIC ws2_32 winmm)
 ELSEIF(PLC_PLATFORM STREQUAL "linux")
     TARGET_LINK_LIBRARIES(plc_pal PUBLIC pthread dl rt)
