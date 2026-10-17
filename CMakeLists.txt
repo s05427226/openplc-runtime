@@ -114,6 +114,10 @@ ADD_EXECUTABLE(${PROJECT_NAME} ${PLC_RTE_APP_SOURCES_})
 TARGET_INCLUDE_DIRECTORIES(${PROJECT_NAME} PRIVATE ${PLC_RTE_GEN_INCLUDE_DIR})
 TARGET_LINK_LIBRARIES(${PROJECT_NAME} PRIVATE ${PLC_RTE_ALL_LIBS_})
 
+# Same warnings and debug settings as the libraries: main() lives here, and
+# single stepping it needs -g3 -O0 just as much as any module does.
+PLC_RTE_APPLY_DEFAULT_FLAGS(${PROJECT_NAME})
+
 IF(WIN32)
     # Console subsystem: printf/log output is visible and the program can be
     # launched directly under gdb / IDE debuggers.
