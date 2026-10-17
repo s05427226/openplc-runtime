@@ -40,6 +40,7 @@ src += Glob('modules/comm/*/src/*.c')
 src += Glob('modules/diag/src/*.c')
 src += Glob('modules/debug/src/*.c')
 src += Glob('modules/storage/src/*.c')
+src += Glob('modules/ib/src/*.c')
 
 # Board support package
 src += Glob('bsp/common/src/*.c')
@@ -65,6 +66,7 @@ group = DefineGroup(
         cwd + '/modules/io/filters/include',
         cwd + '/modules/comm/net/include',
         cwd + '/modules/storage/include',
+        cwd + '/modules/io/dio/include',
         cwd + '/proto',
         cwd + '/3rdparty/nanopb',
         cwd + '/lib/C',

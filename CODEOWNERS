@@ -23,6 +23,7 @@
 /modules/diag/                @plc-diag
 /modules/debug/               @plc-diag
 /modules/storage/             @plc-storage
+/modules/ib/                  @plc-comm      # internal bus protocol
 
 # L3 - platform abstraction layer backends
 /platform/win32/              @plc-bsp-win

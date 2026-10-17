@@ -17,3 +17,6 @@ ADD_SUBDIRECTORY(comm/netconfig)
 ADD_SUBDIRECTORY(diag)
 ADD_SUBDIRECTORY(debug)
 ADD_SUBDIRECTORY(storage)
+
+# Internal bus: CPU <-> IO / comm modules over CAN today, socket ready.
+ADD_SUBDIRECTORY(ib)
