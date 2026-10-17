@@ -17,6 +17,7 @@ PLC_ADD_MODULE(ib
     SOURCES src/ib_codec.c
             src/ib_bus.c
             src/ib_can_tp.c
+            src/ib_can_backend.c
             src/ib_can_loopback.c
             src/ib_msg.c
             src/ib_iom.c

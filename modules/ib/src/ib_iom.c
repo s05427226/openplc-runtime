@@ -132,15 +132,17 @@ void ib_iom_init(void)
     }
 
     /*
-     * A real board passes its SocketCAN / RT-Thread interface here. The PC
-     * simulation has no CAN controller, so it uses the in memory channel and
-     * the peer is expected to run in the same process.
+     * The backend is chosen per platform (see ib_can_default_if). A board
+     * with a different wiring overrides IB_IOM_CAN_DEVICE in its config.
      */
-    ib_iom_can_if = ib_can_loopback_if();
+    ib_iom_can_if = ib_can_default_if();
     if (ib_iom_can_if == NULL) {
         return;
     }
-    (void)ib_iom_can_if->open(ib_iom_can_if, "loopback", 0);
+    if (ib_iom_can_if->open(ib_iom_can_if, IB_IOM_CAN_DEVICE,
+                            IB_IOM_CAN_BITRATE) < 0) {
+        return;
+    }
 
     if (ib_can_tp_init(&ib_iom_can, ib_iom_can_if,
                        IB_IOM_NODE, IB_IOM_PEER) != IB_OK) {

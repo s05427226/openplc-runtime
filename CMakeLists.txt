@@ -95,6 +95,7 @@ ADD_SUBDIRECTORY(proto)      # plc_proto
 ADD_SUBDIRECTORY(core)       # plc_core + main()
 ADD_SUBDIRECTORY(modules)    # plc_mod_*
 ADD_SUBDIRECTORY(bsp)        # plc_bsp
+ADD_SUBDIRECTORY(apps)       # standalone programs (module firmwares)
 
 #----------------------------------------------------------------------------
 # Final target

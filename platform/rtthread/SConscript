@@ -18,6 +18,10 @@
 # Everything below plc-rte/ that is platform specific lives in
 # platform/rtthread/ and is the only part an RT-Thread port has to maintain.
 #
+# To build an IO or communication *module* firmware instead of the runtime,
+# use apps/slave_io/main.c as the entry point and drop plc_main.c from the
+# sources: the module never runs the PLC scan, it only serves the bus.
+#
 
 import rtconfig
 import os

@@ -31,6 +31,15 @@ extern "C" {
 #ifndef IB_SLAVE_PEER
 #define IB_SLAVE_PEER       1        /* the CPU module, our master        */
 #endif
+
+/* CAN controller and bitrate, same knobs as the CPU side driver. */
+#ifndef IB_IOM_CAN_DEVICE
+#define IB_IOM_CAN_DEVICE "can0"
+#endif
+#ifndef IB_IOM_CAN_BITRATE
+#define IB_IOM_CAN_BITRATE 250000
+#endif
+
 #ifndef IB_SLAVE_INPUT_SZ
 #define IB_SLAVE_INPUT_SZ   128
 #endif
@@ -45,8 +54,9 @@ extern "C" {
 typedef void (*ib_slave_cmd_fn)(uint8_t cmd, uint8_t arg, void *ctx);
 
 /*
- * Bring the module up. can may be NULL to use the in memory channel (host
- * tests and the PC simulation board). Returns IB_OK on success.
+ * Bring the module up. can may be NULL to use the platform default backend
+ * (see ib_can_default_if): SocketCAN on linux, the RT-Thread CAN device on
+ * rt-thread, the in memory channel elsewhere. Returns IB_OK on success.
  */
 int ib_slave_init(ib_can_if_t *can, uint8_t node);
 

@@ -55,6 +55,23 @@ extern "C" {
 #define IB_IOM_OUTPUT_SZ 128
 #endif
 
+/*
+ * CAN controller and bitrate. The backend itself is chosen per platform:
+ *   linux      SocketCAN, device is e.g. "can0" (or "vcan0" for testing)
+ *   rt-thread  the RT-Thread CAN device, e.g. "can1"
+ *   win32      no controller exists, the in memory channel is used
+ *
+ * On SocketCAN the bitrate is normally configured with
+ *   ip link set can0 type can bitrate 250000
+ * so the value here is only a hint passed to the backend.
+ */
+#ifndef IB_IOM_CAN_DEVICE
+#define IB_IOM_CAN_DEVICE "can0"
+#endif
+#ifndef IB_IOM_CAN_BITRATE
+#define IB_IOM_CAN_BITRATE 250000
+#endif
+
 /*---------------------------------------------------------------------------*/
 /* IOM vtable - register with PLC_IOM_RECORD(ib_iom)                          */
 /*---------------------------------------------------------------------------*/

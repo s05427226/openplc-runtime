@@ -145,11 +145,12 @@ int ib_slave_init(ib_can_if_t *can, uint8_t node)
         return IB_EIO;
     }
 
-    ib_slave_can_if = (can != NULL) ? can : ib_can_loopback_if();
+    ib_slave_can_if = (can != NULL) ? can : ib_can_default_if();
     if (ib_slave_can_if == NULL) {
         return IB_EIO;
     }
-    (void)ib_slave_can_if->open(ib_slave_can_if, "loopback", 0);
+    (void)ib_slave_can_if->open(ib_slave_can_if, IB_IOM_CAN_DEVICE,
+                                IB_IOM_CAN_BITRATE);
 
     if (ib_can_tp_init(&ib_slave_can, ib_slave_can_if, node,
                        IB_SLAVE_PEER) != IB_OK) {

@@ -164,6 +164,12 @@ ib_can_if_t *ib_can_loopback_if(void);
 ib_can_if_t *ib_can_socketcan_if(void);   /* linux    */
 ib_can_if_t *ib_can_rtthread_if(void);    /* rtthread */
 
+/*
+ * The backend for the platform being built. Prefer this over calling a
+ * specific factory, so the caller stays portable.
+ */
+ib_can_if_t *ib_can_default_if(void);
+
 #ifdef __cplusplus
 }
 #endif
