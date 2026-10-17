@@ -1,14 +1,35 @@
 # Breakpoint set for single stepping the PLC runtime.
 #
-#   gdb build/out/plc-rte.exe -x tools/gdb/plc-rte-breakpoints.gdb
-# or just run the launcher:
-#   tools/gdb/plc-rte.cmd
+# Usage:
+#   CLI with the launcher (it appends "-ex run" for you):
+#       tools/gdb/plc-rte.cmd
+#       tools/gdb/plc-rte.sh
+#   CLI without the launcher:
+#       gdb build/out/plc-rte.exe -x tools/gdb/plc-rte-breakpoints.gdb -ex run
+#   VS Code (F5): loaded automatically by .vscode/launch.json via autorun.
 #
-# Every breakpoint below has been verified to resolve in the win32 build.
-# Comment out what you do not need - 30 breakpoints at once is a shotgun.
+# The settings are inlined (no external source) so this file works from any
+# working directory - the IDE launches gdb from build/out, the launcher from
+# the project root.
+#
+# Every breakpoint below was verified to resolve in the win32 build. The four
+# ib_slave_* that do not resolve are only linked into the apps/slave_io
+# firmware, not the runtime, which is expected.
+#
+# Threading note: the runtime runs three threads by the time it is
+# interesting - the debug server, the LED blinker and your thread. On a linux
+# build you can freeze the others while stepping with "set scheduler-locking
+# step"; the MinGW native Windows target in gdb 8.1 does not implement that
+# command, so it is not set here. In practice "next" stays on your thread
+# anyway, because the other two are blocked in recv() and sleep().
 
-# Threading settings first, so "next" stays on the thread you broke on.
-source tools/gdb/plc-rte-settings.gdb
+# ------------------------------------------------------------------ settings
+set step-mode off
+set disassembly-flavor intel
+set confirm off
+set pagination off
+set history size 10000
+set print pretty on
 
 # ------------------------------------------------------------------ lifecycle
 # Entry point of the runtime.
@@ -70,21 +91,4 @@ break get_so_file
 #   break ib_slave_handler
 #   break ib_slave_heartbeat
 
-# ------------------------------------------------------------------ go
-run
-
-# Threading note.
-#
-# The runtime has three threads by the time it gets interesting: the debug
-# server, the LED blinker and your thread. On a linux build you can keep the
-# other two frozen while stepping with
-#
-#     set scheduler-locking step
-#
-# The MinGW native Windows target in gdb 8.1 does not implement it and
-# rejects the command, so it is not set here. In practice "next" stays on
-# your thread anyway, because the other two are blocked in recv() and sleep()
-# and rarely get a chance to run. Use "info threads" and "thread N" when you
-# need to look at them.
-
-echo \n--- stopped, you are in control ---\n
+# (No "run" here on purpose: the launcher and VS Code issue run themselves.)

@@ -33,7 +33,10 @@ fi
 # The breakpoint script carries everything gdb needs, including the settings,
 # so .gdbinit auto-loading is not required (gdb declines it unless the
 # directory is in auto-load safe-path).
+# The breakpoint script no longer ends with "run" (so the same file can be
+# used by the VS Code F5 config). Launch it here with an explicit "run".
 exec "$GDB" -q \
     -x tools/gdb/plc-rte-breakpoints.gdb \
     "$@" \
-    build/out/plc-rte
+    build/out/plc-rte \
+    -ex run

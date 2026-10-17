@@ -47,7 +47,9 @@ rem The breakpoint script carries everything gdb needs, including the
 rem settings. There is no .gdbinit: gdb declines to auto-load one unless the
 rem directory is in auto-load safe-path, and a warning on every start is
 rem worse than no file.
-"%GDB%" -q -x tools/gdb/plc-rte-breakpoints.gdb build/out/plc-rte.exe %*
+rem The breakpoint script no longer ends with "run" (so the same file can be
+rem used by the VS Code F5 config). Launch it here with an explicit "run".
+"%GDB%" -q -x tools/gdb/plc-rte-breakpoints.gdb build/out/plc-rte.exe -ex run %*
 
 popd
 endlocal
