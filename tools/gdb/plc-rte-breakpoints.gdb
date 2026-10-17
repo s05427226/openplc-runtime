@@ -12,9 +12,10 @@
 # working directory - the IDE launches gdb from build/out, the launcher from
 # the project root.
 #
-# Every breakpoint below was verified to resolve in the win32 build. The four
-# ib_slave_* that do not resolve are only linked into the apps/slave_io
-# firmware, not the runtime, which is expected.
+# Every breakpoint below was verified to resolve in the win32 build. The
+# ib_can_tp_* (ISO-TP/CAN) functions do not resolve because they are not
+# linked into the runtime build; they are commented out below, which is
+# expected.
 #
 # Threading note: the runtime runs three threads by the time it is
 # interesting - the debug server, the LED blinker and your thread. On a linux
@@ -64,7 +65,6 @@ break ib_iom_test_hw
 # One breakpoint per layer, so a bus problem can be localised in a single run:
 #   ib_bus_*    reliable send / receive, ACK, retries
 #   ib_pkt_*    framing and CRC
-#   ib_can_tp_* ISO-TP segmentation on top of CAN
 break ib_bus_post
 break ib_bus_send
 break ib_bus_request
@@ -72,10 +72,14 @@ break ib_bus_poll
 break ib_bus_reply
 break ib_pkt_encode
 break ib_pkt_decode
-break ib_can_tp_send
-break ib_can_tp_recv
-break ib_can_tp_wait_fc
-break ib_can_tp_send_fc
+
+# ISO-TP over CAN (ib_can_tp_*) is not linked into this runtime build, so
+# these breakpoints do not resolve and GDB warns on startup. Uncomment when
+# the CAN transport is enabled in the build:
+#   break ib_can_tp_send
+#   break ib_can_tp_recv
+#   break ib_can_tp_wait_fc
+#   break ib_can_tp_send_fc
 
 # ------------------------------------------------------------------ app loading
 # The loader for the downloaded PLC application.
