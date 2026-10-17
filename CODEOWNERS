@@ -1,0 +1,42 @@
+# Directory based ownership for plc-rte
+#
+# Format: <path pattern> <owner> [<owner> ...]
+# Every change to a path requires a review from one of its owners.
+#
+# Change levels
+#   L1  public contract  include/plc/*, cmake/*      -> version bump + 2 reviewers
+#   L2  module internals modules/<m>/src/*          -> module owner
+#   L3  platform backend platform/<p>/*             -> platform owner
+#   L4  board support    bsp/<board>/*              -> board owner
+
+# L1 - cross layer contracts and the build system (architecture team)
+/include/plc/                 @plc-arch
+/cmake/                       @plc-arch
+/CMakeLists.txt               @plc-arch
+
+# L2 - runtime kernel
+/core/                        @plc-arch
+
+# L2 - functional modules
+/modules/io/                  @plc-io
+/modules/comm/                @plc-comm
+/modules/diag/                @plc-diag
+/modules/debug/               @plc-diag
+/modules/storage/             @plc-storage
+
+# L3 - platform abstraction layer backends
+/platform/win32/              @plc-bsp-win
+/platform/posix/              @plc-bsp-linux
+/platform/rtthread/           @plc-bsp-rtos
+/platform/baremetal/          @plc-bsp-bare
+
+# L4 - boards
+/bsp/                         @plc-bsp
+
+# Read only third party code, changes must go through patches/
+/3rdparty/                    @plc-arch
+/3rdparty/patches/            @plc-arch
+
+# Generated code, do not edit by hand
+/proto/config.pb.c            @plc-arch
+/proto/config.pb.h            @plc-arch

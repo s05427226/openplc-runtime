@@ -1,0 +1,39 @@
+#############################################################################
+# platform/ - Platform Abstraction Layer
+#
+# Builds the "plc_pal" static library. The concrete backend is selected by
+# PLC_PLATFORM (see cmake/PlcRtePlatform.cmake):
+#
+#   win32      -> platform/win32
+#   linux      -> platform/posix
+#   rtthread   -> platform/rtthread
+#   baremetal  -> platform/baremetal
+#
+# Everything else in the project links against plc_pal only.
+#############################################################################
+
+SET(PLC_PAL_PLATFORM_DIR
+    ${CMAKE_CURRENT_SOURCE_DIR}/${PLC_PLATFORM})
+
+IF(NOT EXISTS ${PLC_PAL_PLATFORM_DIR})
+    MESSAGE(FATAL_ERROR
+        "No PAL backend for PLC_PLATFORM='${PLC_PLATFORM}' "
+        "(expected ${PLC_PAL_PLATFORM_DIR}).")
+ENDIF()
+
+FILE(GLOB_RECURSE PLC_PAL_SOURCES ${PLC_PAL_PLATFORM_DIR}/*.c)
+
+PLC_ADD_LIBRARY(plc_pal
+    SOURCES  ${PLC_PAL_SOURCES}
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+IF(PLC_PLATFORM STREQUAL "win32")
+    TARGET_LINK_LIBRARIES(plc_pal PUBLIC ws2_32 winmm)
+ELSEIF(PLC_PLATFORM STREQUAL "linux")
+    TARGET_LINK_LIBRARIES(plc_pal PUBLIC pthread dl rt)
+ELSEIF(PLC_PLATFORM STREQUAL "baremetal")
+    TARGET_INCLUDE_DIRECTORIES(plc_pal PUBLIC ${PLC_RTE_LIBOPENCM3_DIR}/include)
+    TARGET_LINK_LIBRARIES(plc_pal PUBLIC opencm3_stm32f2)
+ELSEIF(PLC_PLATFORM STREQUAL "rtthread")
+    # Provided by the RT-Thread build system / SConscript wrapper.
+ENDIF()

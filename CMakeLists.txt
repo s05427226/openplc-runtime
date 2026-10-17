@@ -1,6 +1,15 @@
 #############################################################################
 # PLCEdge PLC Runtime Environment (plc-rte)
 #
+# Layered, cross platform build:
+#
+#   app (this file)   -> the final executable
+#   core/             -> runtime kernel (main loop, I/O manager, app loader)
+#   modules/          -> functional modules (io, comm, diag, debug, storage)
+#   bsp/              -> board support package
+#   platform/         -> Platform Abstraction Layer (win32/posix/rt-thread/bare)
+#   proto/ 3rdparty/  -> wire formats and third party code
+#
 # Native (debuggable) build, e.g. with MinGW GCC on Windows:
 #   cmake -S . -B build -G "MinGW Makefiles" \
 #         -DCMAKE_BUILD_TYPE=Debug \
@@ -9,10 +18,18 @@
 #
 # Release build:
 #   cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build-release
 #
 # Cross build for the ARM Linux target:
-#   cmake -S . -B build-arm -DCMAKE_TOOLCHAIN_FILE=cmake/arm-linux-gnueabi.cmake
+#   cmake -S . -B build-arm \
+#         -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/arm-linux-gnueabi.cmake
 #   cmake --build build-arm
+#
+# RT-Thread target (native SCons build of the very same sources):
+#   copy plc-rte into the RT-Thread tree and enable PKG_USING_PLC_RTE,
+#   see platform/rtthread/SConscript - or build with CMake:
+#   cmake -S . -B build-rt -DPLC_PLATFORM=rtthread -DRTTHREAD_ROOT=<rt-thread>
+#   cmake --build build-rt
 #############################################################################
 
 CMAKE_MINIMUM_REQUIRED(VERSION 3.10 FATAL_ERROR)
@@ -23,153 +40,113 @@ PROJECT(plc-rte
         LANGUAGES C)
 
 #----------------------------------------------------------------------------
-# Global build settings
+# Options
 #----------------------------------------------------------------------------
-SET(CMAKE_C_STANDARD 99)
-SET(CMAKE_C_STANDARD_REQUIRED ON)
-SET(CMAKE_C_EXTENSIONS OFF)
-
-# Always emit compile_commands.json (clangd / IDE integration)
-SET(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-# Default to Debug when using a single-config generator (MinGW Makefiles, ...)
-IF(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-    SET(CMAKE_BUILD_TYPE "Debug" CACHE STRING
-        "Build type: Debug Release RelWithDebInfo MinSizeRel" FORCE)
-ENDIF()
-
-OPTION(PLC_RTE_WERROR "Treat compiler warnings as errors" OFF)
-OPTION(PLC_RTE_STATIC_RUNTIME "Statically link MinGW runtime (libgcc/winpthread)" ON)
-
-# The ancient toolchain shipped in release/mingw (GCC 4.6) cannot build this
-# codebase reliably and ships without a debugger. Fail early with a clear
-# message instead of producing obscure errors.
-IF(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS "5.0")
-    MESSAGE(FATAL_ERROR
-        "GCC >= 5.0 with GDB is required for the debuggable build "
-        "(found ${CMAKE_C_COMPILER_VERSION} at ${CMAKE_C_COMPILER}).\n"
-        "Point CMake at a modern MinGW, e.g.:\n"
-        "  -DCMAKE_C_COMPILER=D:/Qt6/Tools/mingw810_32/bin/gcc.exe")
-ENDIF()
+OPTION(PLC_RTE_WERROR          "Treat compiler warnings as errors" OFF)
+OPTION(PLC_RTE_STATIC_RUNTIME  "Statically link the MinGW runtime (libgcc/winpthread)" ON)
+OPTION(PLC_RTE_TESTS           "Build the host side unit tests" OFF)
+OPTION(PLC_RTE_ENABLE_AIO      "Build the analog input manager module" OFF)
 
 #----------------------------------------------------------------------------
-# Runtime sources
-#
-# NOTE: plc_serial.c / plc_tick.c referenced by the old qmake project have
-# been removed from the source tree and nothing references them anymore.
-# ainmgr.c is a standalone, currently unused module and is not built.
+# Platform / board selection and global settings
 #----------------------------------------------------------------------------
-SET(PLC_RTE_SOURCES
-    entry.c
-    net.c
-    dbnc_flt.c
-    noise_flt.c
-    plc_main.c
-    plc_app_default.c
-    plc_backup.c
-    plc_dbg.c
-    plc_diag.c
-    plc_file.c
-    plc_hw.c
-    hw_dio.c
-    plc_iom.c
-    plc_iom_reg.c
-    plc_network.c
-    plc_rtc.c
-    plc_wait_tmr.c
-    # nanopb based config decoding, used by plc_dbg.c (load_config)
-    3rdparty/nanopb/pb_common.c
-    3rdparty/nanopb/pb_decode.c
-    3rdparty/nanopb/pb_encode.c
-    config.pb.c
-)
+INCLUDE(${PROJECT_SOURCE_DIR}/cmake/PlcRtePlatform.cmake)
+INCLUDE(${PROJECT_SOURCE_DIR}/cmake/PlcRteModule.cmake)
 
-#----------------------------------------------------------------------------
-# Target
-#----------------------------------------------------------------------------
-ADD_EXECUTABLE(${PROJECT_NAME} ${PLC_RTE_SOURCES})
-
-TARGET_INCLUDE_DIRECTORIES(${PROJECT_NAME} PRIVATE
-    ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/lib/C
+# Global include paths, inherited by every subdirectory.
+INCLUDE_DIRECTORIES(
+    ${PROJECT_SOURCE_DIR}/include        # cross layer contracts (plc_abi.h, ...)
+    ${PROJECT_SOURCE_DIR}/bsp/include    # board contract (hw_dio.h)
+    ${PROJECT_SOURCE_DIR}/lib/C          # IEC 61131-3 types (matiec output)
     ${PROJECT_SOURCE_DIR}/3rdparty/nanopb
-)
+    ${PLC_RTE_GEN_INCLUDE_DIR})
 
-# Keep qmake provided macro for source compatibility
-TARGET_COMPILE_DEFINITIONS(${PROJECT_NAME} PRIVATE
-    RTE_LIBRARY_BASENAME="lib"
-)
+# Keep the qmake provided macro for source compatibility
+ADD_DEFINITIONS(-DRTE_LIBRARY_BASENAME="lib")
 
-IF(WIN32)
-    # The platform guards in the sources test the compiler predefined _WIN32
-    # macro; nothing extra is required here.
-    TARGET_COMPILE_DEFINITIONS(${PROJECT_NAME} PRIVATE
-        _WIN32_WINNT=0x0501
-        $<$<CONFIG:Debug>:DEBUG>
-    )
+#----------------------------------------------------------------------------
+# Generated headers
+#----------------------------------------------------------------------------
+CONFIGURE_FILE(
+    ${PROJECT_SOURCE_DIR}/include/plc/plc_version.h.in
+    ${PLC_RTE_GEN_INCLUDE_DIR}/plc/plc_version.h)
+
+IF(PLC_BSP STREQUAL "sim")
+    SET(PLC_BOARD_CONFIG_HEADER "plc_board_config.h")
+    CONFIGURE_FILE(
+        ${PROJECT_SOURCE_DIR}/config/sim/plc_board_config.h
+        ${PLC_RTE_GEN_INCLUDE_DIR}/plc_board_config.h COPYONLY)
 ELSE()
-    TARGET_COMPILE_DEFINITIONS(${PROJECT_NAME} PRIVATE
-        _GNU_SOURCE
-        $<$<CONFIG:Debug>:DEBUG>
-    )
+    SET(PLC_BOARD_CONFIG_HEADER "plc_board_config.h")
+    CONFIGURE_FILE(
+        ${PROJECT_SOURCE_DIR}/config/${PLC_BSP}/plc_board_config.h
+        ${PLC_RTE_GEN_INCLUDE_DIR}/plc_board_config.h COPYONLY)
 ENDIF()
 
-#----------------------------------------------------------------------------
-# Compiler flags
-#----------------------------------------------------------------------------
-TARGET_COMPILE_OPTIONS(${PROJECT_NAME} PRIVATE
-    $<$<C_COMPILER_ID:GNU,Clang>:-Wall>
-    $<$<C_COMPILER_ID:GNU,Clang>:-Wextra>
-    $<$<C_COMPILER_ID:GNU,Clang>:-Wno-unused-parameter>
-    $<$<AND:$<BOOL:${PLC_RTE_WERROR}>,$<C_COMPILER_ID:GNU,Clang>>:-Werror>
-    # Rich debug info / no optimization in Debug
-    $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang>>:-g3>
-    $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:GNU,Clang>>:-O0>
-    $<$<AND:$<CONFIG:Release>,$<C_COMPILER_ID:GNU,Clang>>:-O2>
-)
+CONFIGURE_FILE(
+    ${PROJECT_SOURCE_DIR}/config/templates/plc_config.h.in
+    ${PLC_RTE_GEN_INCLUDE_DIR}/plc_config.h)
 
-IF(MSVC)
-    TARGET_COMPILE_OPTIONS(${PROJECT_NAME} PRIVATE
-        /W3
-        $<$<CONFIG:Debug>:/Zi>
-        $<$<CONFIG:Debug>:/Od>
-        $<$<CONFIG:Debug>:/Ob0>
-    )
+#----------------------------------------------------------------------------
+# Layers (order matters: dependencies are declared before their users)
+#----------------------------------------------------------------------------
+ADD_SUBDIRECTORY(platform)   # plc_pal
+ADD_SUBDIRECTORY(proto)      # plc_proto
+ADD_SUBDIRECTORY(core)       # plc_core + main()
+ADD_SUBDIRECTORY(modules)    # plc_mod_*
+ADD_SUBDIRECTORY(bsp)        # plc_bsp
+
+#----------------------------------------------------------------------------
+# Final target
+#----------------------------------------------------------------------------
+# Now that every layer has been added, validate the dependency graph.
+PLC_RTE_VERIFY_LAYERS()
+
+GET_PROPERTY(PLC_RTE_APP_SOURCES_ GLOBAL PROPERTY PLC_RTE_APP_SOURCES)
+GET_PROPERTY(PLC_RTE_ALL_LIBS_  GLOBAL PROPERTY PLC_RTE_ALL_LIBS)
+
+IF(NOT PLC_RTE_APP_SOURCES_)
+    MESSAGE(FATAL_ERROR "No application sources registered (main() is missing).")
 ENDIF()
 
-#----------------------------------------------------------------------------
-# Link
-#----------------------------------------------------------------------------
+ADD_EXECUTABLE(${PROJECT_NAME} ${PLC_RTE_APP_SOURCES_})
+TARGET_INCLUDE_DIRECTORIES(${PROJECT_NAME} PRIVATE ${PLC_RTE_GEN_INCLUDE_DIR})
+TARGET_LINK_LIBRARIES(${PROJECT_NAME} PRIVATE ${PLC_RTE_ALL_LIBS_})
+
 IF(WIN32)
     # Console subsystem: printf/log output is visible and the program can be
     # launched directly under gdb / IDE debuggers.
-    # ws2_32 : winsock (net.c / plc_dbg.c)
-    # pthread: POSIX threads used by the debug server on MinGW-w64 (winpthread)
-    TARGET_LINK_LIBRARIES(${PROJECT_NAME} PRIVATE ws2_32)
     IF(MINGW)
-        TARGET_LINK_LIBRARIES(${PROJECT_NAME} PRIVATE pthread)
-        TARGET_LINK_OPTIONS(${PROJECT_NAME} PRIVATE
-            $<$<CONFIG:Debug>:-g3>
-            $<$<BOOL:${PLC_RTE_STATIC_RUNTIME}>:-static>
-            $<$<BOOL:${PLC_RTE_STATIC_RUNTIME}>:-static-libgcc>
-        )
+        SET_TARGET_PROPERTIES(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-mconsole")
+        IF(PLC_RTE_STATIC_RUNTIME)
+            SET_TARGET_PROPERTIES(${PROJECT_NAME} PROPERTIES
+                LINK_FLAGS "-mconsole -static -static-libgcc")
+        ENDIF()
     ENDIF()
-ELSE()
-    TARGET_LINK_LIBRARIES(${PROJECT_NAME} PRIVATE pthread dl)
 ENDIF()
 
 # Put the binary in build/out just like the previous build tree layout
 SET_TARGET_PROPERTIES(${PROJECT_NAME} PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/out"
-)
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/out")
+
+#----------------------------------------------------------------------------
+# Tests (host only)
+#----------------------------------------------------------------------------
+IF(PLC_RTE_TESTS)
+    ENABLE_TESTING()
+    ADD_SUBDIRECTORY(tests)
+ENDIF()
 
 #----------------------------------------------------------------------------
 # Summary
 #----------------------------------------------------------------------------
 MESSAGE(STATUS "----------------------------------------------------------")
 MESSAGE(STATUS " ${PROJECT_NAME} ${PROJECT_VERSION}")
+MESSAGE(STATUS " Platform    : ${PLC_PLATFORM}")
+MESSAGE(STATUS " Board       : ${PLC_BSP}")
 MESSAGE(STATUS " Build type  : ${CMAKE_BUILD_TYPE}")
 MESSAGE(STATUS " Compiler    : ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}")
 MESSAGE(STATUS "              ${CMAKE_C_COMPILER}")
+MESSAGE(STATUS " Modules     : ${PLC_RTE_ALL_LIBS_}")
 MESSAGE(STATUS " Output      : ${PROJECT_BINARY_DIR}/out")
 MESSAGE(STATUS "----------------------------------------------------------")

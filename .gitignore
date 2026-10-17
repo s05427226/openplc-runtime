@@ -7,7 +7,7 @@ build-*/
 out/
 
 # MacOS Cache
-.DS_Store
+.DS_Store:
 
 rte.depend
 
@@ -18,3 +18,10 @@ CMakeLists.txt.user
 .stash
 CMakeCache.txt
 *.user
+
+# Runtime artifacts written next to the binary
+tmp.bin
+lasttransferedPLC.md5
+userapp.dll
+userapp.so
+userapp.rbl

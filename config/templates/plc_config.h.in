@@ -1,0 +1,219 @@
+#ifndef _PLC_CONFIG_H_
+#define _PLC_CONFIG_H_
+
+/*
+ * Generated configuration header - DO NOT EDIT.
+ *
+ * It is produced by CMake (configure_file) from
+ *   config/templates/plc_config.h.in   - runtime knobs shared by all boards
+ *   config/<board>/plc_board_config.h  - board specific pin map
+ *
+ * To add a new board: create config/<board>/plc_board_config.h and select it
+ * with -DPLC_BSP=<board>.
+ */
+
+#include <plc/plc_abi.h>
+#include <plc/plc_version.h>
+
+/*
+ *  Interrupt control is provided by the PAL (see platform/include/plc/pal).
+ *  The historical macro names are kept for source compatibility.
+ */
+#include <plc/pal/pal_irq.h>
+
+/*
+*  PLC clocks
+*/
+#define PLC_HSE_CONFIG cfg_hse_16Mhz
+#define PLC_RCC_AHB_FREQ 120
+/*
+*  PLC tick min period (ns)
+*/
+#define PLC_TICK_MIN_PER    260000ULL
+/*
+*  Debug USART
+*/
+#define DBG_USART        USART1
+#define DBG_USART_PERIPH RCC_USART1
+#define DBG_USART_VECTOR NVIC_USART1_IRQ
+#define DBG_USART_ISR    usart1_isr
+
+#define DBG_USART_TX_PERIPH RCC_GPIOA
+#define DBG_USART_TX_PORT   GPIOA
+#define DBG_USART_TX_PIN    GPIO9
+
+#define DBG_USART_RX_PERIPH RCC_GPIOA
+#define DBG_USART_RX_PORT   GPIOA
+#define DBG_USART_RX_PIN    GPIO10
+/*
+*  PLC wait timer
+*/
+#define PLC_WAIT_TMR_PERIPH RCC_TIM7
+#define PLC_WAIT_TMR        TIM7
+#define PLC_WAIT_TMR_VECTOR NVIC_TIM7_IRQ
+/*
+*  Jumpers
+*/
+#define PLC_JMP_RST_PERIPH RCC_GPIOB
+#define PLC_JMP_RST_PORT   GPIOB
+#define PLC_JMP_RST_PIN    GPIO14
+
+#define PLC_JMP_DBG_PERIPH RCC_GPIOD
+#define PLC_JMP_DBG_PORT   GPIOD
+#define PLC_JMP_DBG_PIN    GPIO3
+/*
+*  Boot pin
+*/
+#define PLC_BOOT_PERIPH RCC_GPIOE
+#define PLC_BOOT_PORT   GPIOE
+#define PLC_BOOT_PIN    GPIO7
+/*
+*  Modbus usart
+*/
+#define USART_2
+
+#define USART_MBS_PERIPH USART2
+#define USART_MBS_VECTOR NVIC_USART2_IRQ
+#define USART_MBS_RCC_PERIPH RCC_USART2
+#define USART_MBS_ISR usart2_isr
+
+#define USART_MBS_TXEN_PERIPH RCC_GPIOD
+#define USART_MBS_TXEN_PORT   GPIOD
+#define USART_MBS_TXEN_PIN    GPIO7
+
+#define USART_MBS_TX_PERIPH RCC_GPIOD
+#define USART_MBS_TX_PORT   GPIOD
+#define USART_MBS_TX_PIN    GPIO5
+
+#define USART_MBS_RX_PERIPH RCC_GPIOD
+#define USART_MBS_RX_PORT   GPIOD
+#define USART_MBS_RX_PIN    GPIO6
+
+#define MBS_USART        0
+
+/*
+*  Modbus timer
+*/
+#define MBS_TMR_PERIPH RCC_TIM6
+#define MBS_TMR        TIM6
+#define MBS_TMR_VECTOR NVIC_TIM6_DAC_IRQ
+#define MBS_TMR_ISR    tim6_dac_isr
+
+#define MBM_TMR_PERIPH RCC_TIM3
+#define MBM_TMR        TIM3
+#define MBM_TMR_VECTOR NVIC_TIM3_IRQ
+#define MBM_TMR_ISR tim3_isr
+
+/*
+ *  Board specific configuration (pin map, IO counts, analog constants).
+ */
+#cmakedefine PLC_BOARD_CONFIG_HEADER "@PLC_BOARD_CONFIG_HEADER@"
+#ifdef PLC_BOARD_CONFIG_HEADER
+#include PLC_BOARD_CONFIG_HEADER
+#endif
+
+
+/*
+ *  Runtime definitions shared by all boards (backup domain, error numbers).
+ *  Version information lives in plc/plc_version.h, the current application
+ *  pointer in plc/plc_abi.h.
+ */
+/*
+*  Backup domain things
+*/
+#define BACKUP_REGS_BASE         RTC_BASE + 0x50
+
+#define PLC_BKP_VER1_OFFSET      0x0
+#define PLC_BKP_VER2_OFFSET      0x4
+#define PLC_BKP_RTC_IS_OK_OFFSET 0x8
+
+#define PLC_BKP_IRQ1_OFFSET      0xC
+#define PLC_BKP_IRQ2_OFFSET      0x10
+#define PLC_BKP_IRQ3_OFFSET      0x14
+#define PLC_BKP_IRQ4_OFFSET      0x18
+#define PLC_BKP_IRQ5_OFFSET      0x1C
+#define PLC_BKP_IRQ6_OFFSET      0x20
+
+#define PLC_BKP_BRIGHT_OFFSET    0x24
+
+#define PLC_BKP_CLB0_OFFSET      0x28 //AIN0
+#define PLC_BKP_CLB1_OFFSET      0x2C //AIN0
+#define PLC_BKP_CLB2_OFFSET      0x30 //AIN1
+#define PLC_BKP_CLB3_OFFSET      0x34 //AIN1
+#define PLC_BKP_CLB4_OFFSET      0x38 //AIN2
+#define PLC_BKP_CLB5_OFFSET      0x3C //AIN2
+#define PLC_BKP_CLB6_OFFSET      0x40 //AIN3
+#define PLC_BKP_CLB7_OFFSET      0x44 //AIN4
+#define PLC_BKP_AOUT_OFFSET      0x48 //AOUT0/1
+#define PLC_BKP_CLB_VER_OFFSET   0x4C //Valid flag/version
+
+/*Diag info*/
+#define PLC_DIAG_IRQS ((uint32_t *)(BACKUP_REGS_BASE + PLC_BKP_IRQ1_OFFSET))
+#define PLC_DIAG_INUM (96)
+
+/*Calib info*/
+#define PLC_CLB_REGS ((uint32_t *)(BACKUP_REGS_BASE + PLC_BKP_CLB0_OFFSET))
+#define PLC_AOUT_REG ((uint32_t *)(BACKUP_REGS_BASE + PLC_BKP_AOUT_OFFSET))
+#define PLC_CLB_VER  ((uint32_t *)(BACKUP_REGS_BASE + PLC_BKP_CLB_VER_OFFSET))
+
+
+extern void plc_diag_reset(void);
+#define PLC_RESET_HOOK() plc_diag_reset()
+
+/*
+*  PLC app abi
+*/
+/*
+*  PLC RTE Version
+*/
+#define PLC_HW_ID      243
+
+/*
+*  PLC RTE error numbers
+*/
+/* DIO */
+#define PLC_ERRNO_DIO_ASZ     10
+#define PLC_ERRNO_DIO_ASZ_FLT 11
+#define PLC_ERRNO_DIO_TP      12
+#define PLC_ERRNO_DIO_TP_FLT  13
+#define PLC_ERRNO_DIO_ILIM    14
+#define PLC_ERRNO_DIO_FLT_LIM 15
+#define PLC_ERRNO_DIO_OLIM    16
+/* MBS */
+#define PLC_ERRNO_MBS_ASZ     20
+#define PLC_ERRNO_MBS_TP      21
+#define PLC_ERRNO_MBS_ADDR    22
+#define PLC_ERRNO_MBS_INIT    23
+#define PLC_ERRNO_MBS_TP_INIT 24
+#define PLC_ERRNO_MBS_EX_INIT 25
+/* HMI */
+#define PLC_ERRNO_HMI_ASZ     400
+#define PLC_ERRNO_HMI_TP      401
+#define PLC_ERRNO_HMI_DIR     402
+#define PLC_ERRNO_HMI_OLIM    403
+#define PLC_ERRNO_HMI_MLIM    404
+#define PLC_ERRNO_HMI_MULTI   405
+#define PLC_ERRNO_HMI_MTYPE   406
+#define PLC_ERRNO_HMI_ITYPE   407
+#define PLC_ERRNO_HMI_REPR    408
+#define PLC_ERRNO_HMI_LLIM    409
+#define PLC_ERRNO_HMI_LTF     410
+#define PLC_ERRNO_HMI_LUSED   411
+
+
+/* AOUT */
+#define PLC_ERRNO_AOUT_ASZ  50
+#define PLC_ERRNO_AOUT_TP   51
+#define PLC_ERRNO_AOUT_ADDR 52
+/* AIN */
+#define PLC_ERRNO_AIN_ASZ 60
+#define PLC_ERRNO_AIN_MEM 61
+#define PLC_ERRNO_AIN_CHN 62
+#define PLC_ERRNO_AIN_IX  63
+#define PLC_ERRNO_AIN_IX9 64
+#define PLC_ERRNO_AIN_QB  65
+#define PLC_ERRNO_AIN_QBX 66
+#define PLC_ERRNO_AIN_QWX 67
+#define PLC_ERRNO_AIN_IW7 68
+
+#endif /* _PLC_CONFIG_H_ */

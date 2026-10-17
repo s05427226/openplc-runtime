@@ -1,0 +1,73 @@
+#
+# RT-Thread SCons integration for the PLC runtime.
+#
+# RT-Thread builds with SCons, so the runtime is added to the image as a
+# component group instead of through CMake. The sources are exactly the same
+# ones CMake builds - only the build system differs.
+#
+# Usage:
+#   1. Copy (or symlink) this plc-rte directory into your RT-Thread tree,
+#      e.g. <rt-thread>/packages/plc-rte
+#   2. In <rt-thread>/bsp/<your-board>/rtconfig.py add:
+#          PackagesGroup('plc-rte', depend = ['RT_USING_SAL'])
+#   3. Enable the RT-Thread options the PAL backends need:
+#          RT_USING_SAL          - socket layer (modules/comm/net)
+#          RT-Thread Device Driver - "rtc" device (core/plc_rtc.c)
+#          PKG_USING_MICROPYTHON - not required, only for the IDE
+#
+# Everything below plc-rte/ that is platform specific lives in
+# platform/rtthread/ and is the only part an RT-Thread port has to maintain.
+#
+
+import rtconfig
+import os
+from building import *
+
+cwd = GetCurrentDir()
+
+# The PAL backend for RT-Thread
+src = Glob('platform/rtthread/*.c')
+
+# Runtime kernel
+src += Glob('core/src/*.c')
+src += ['core/src/plc_main.c']
+
+# Functional modules (aio is disabled by default, it is not ported to the PAL)
+src += Glob('modules/io/registry/src/*.c')
+src += Glob('modules/io/dio/src/*.c')
+src += Glob('modules/io/filters/src/*.c')
+src += Glob('modules/comm/*/src/*.c')
+src += Glob('modules/diag/src/*.c')
+src += Glob('modules/debug/src/*.c')
+src += Glob('modules/storage/src/*.c')
+
+# Board support package
+src += Glob('bsp/common/src/*.c')
+src += Glob('bsp/sim/src/*.c')
+
+# Protobuf (nanopb) generated configuration code
+src += Glob('proto/config.pb.c')
+src += Glob('3rdparty/nanopb/pb_*.c')
+
+# IEC 61131-3 types (matiec output)
+src += Glob('lib/C/*.c')
+
+group = DefineGroup(
+    'plc-rte',
+    src,
+    depend = ['PKG_USING_PLC_RTE'],
+    CPPPATH = [
+        cwd + '/include',
+        cwd + '/bsp/include',
+        cwd + '/platform/include',
+        cwd + '/core/include',
+        cwd + '/modules/io/dio/include',
+        cwd + '/modules/io/filters/include',
+        cwd + '/modules/comm/net/include',
+        cwd + '/modules/storage/include',
+        cwd + '/proto',
+        cwd + '/3rdparty/nanopb',
+        cwd + '/lib/C',
+    ])
+
+Return('group')
