@@ -158,12 +158,14 @@ int ib_slave_init(ib_can_if_t *can, uint8_t node)
     }
     (void)ib_can_tp_transport(&ib_slave_tp, &ib_slave_can);
 
-    ib_slave_bus.retries     = 1;
-    ib_slave_bus.ack_timeout = 100;
-
     if (ib_bus_init(&ib_slave_bus, &ib_slave_tp, node) != IB_OK) {
         return IB_EIO;
     }
+
+    /* ib_bus_init() resets the structure, so tune it afterwards - the same
+     * order as the master side in ib_iom_init(). */
+    ib_slave_bus.retries     = 1;
+    ib_slave_bus.ack_timeout = 100;
 
     (void)ib_bus_set_handler(&ib_slave_bus, ib_slave_handler, NULL);
 

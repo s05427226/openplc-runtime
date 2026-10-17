@@ -79,6 +79,11 @@ static void ib_iom_exchange(void)
         ib_iom_stats.errors++;
         return;
     }
+    /* Only an input image may land in the input buffer. */
+    if (rx.img != IB_IMG_INPUT) {
+        ib_iom_stats.errors++;
+        return;
+    }
 
     pal_mutex_lock(&ib_iom_lock);
     if (rx.len <= IB_IOM_INPUT_SZ) {
@@ -232,6 +237,9 @@ uint32_t ib_iom_get(uint16_t lid)
         return 0;
     }
 
+    /* The exchange task rewrites the image under this lock; without it a
+     * multi byte location could tear across the update. */
+    pal_mutex_lock(&ib_iom_lock);
     switch (PLC_APP->l_tab[lid]->v_size) {
     case PLC_LSZ_X:
         *(IEC_BOOL *)(PLC_APP->l_tab[lid]->v_buf) =
@@ -255,6 +263,7 @@ uint32_t ib_iom_get(uint16_t lid)
     default:
         break;
     }
+    pal_mutex_unlock(&ib_iom_lock);
     return 0;
 }
 
@@ -266,6 +275,9 @@ uint32_t ib_iom_set(uint16_t lid)
         return 0;
     }
 
+    /* Same lock as the exchange task's output snapshot: keeps the image the
+     * task copies out consistent with what the scan is writing. */
+    pal_mutex_lock(&ib_iom_lock);
     switch (PLC_APP->l_tab[lid]->v_size) {
     case PLC_LSZ_X: {
         IEC_BOOL bit = *(IEC_BOOL *)(PLC_APP->l_tab[lid]->v_buf);
@@ -294,6 +306,7 @@ uint32_t ib_iom_set(uint16_t lid)
     default:
         break;
     }
+    pal_mutex_unlock(&ib_iom_lock);
     return 0;
 }
 
