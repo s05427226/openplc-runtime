@@ -50,6 +50,15 @@ static uint32_t _plc_proto_sort(uint16_t l_begin, uint16_t l_end)
     }
 
     _plc_loc_sort(l_begin, l_end);
+
+    if (PLC_LT_M == PLC_APP->l_tab[l_begin]->v_type)
+    {
+        /* %M locations hold the number of the location where the drivers look
+         * for a protocol id, and only some of those numbers happen to name
+         * one: the memory area is served by no driver at all, so this chunk
+         * is sorted but never registered with one. */
+        return l_end;
+    }
     //Register location chunk with the same proto
     j = mid_from_pid(proto);
     plc_iom_registry[j].begin(l_begin);
@@ -152,13 +161,24 @@ bool plc_iom_check_and_sort(void)
 
     for (i = 0; i < o_end; i++)
     {
-        j = mid_from_pid(PLC_APP->l_tab[i]->proto);
-        //Check protocol
-        if (PLC_IOM_MID_ERROR == j)
+        if (PLC_LT_M == PLC_APP->l_tab[i]->v_type)
         {
-            plc_iom_check_print(i);
-            PLC_LOG_ERROR(plc_iom_err_proto);
-            return false;
+            /* A %M location is the memory of the PLC, not a point of a bus:
+             * it carries no protocol, what matiec writes in that field is the
+             * number of the location, and no registry entry serves it. Only
+             * the first one, %M1, happened to be read as a protocol id. */
+            j = 0;
+        }
+        else
+        {
+            j = mid_from_pid(PLC_APP->l_tab[i]->proto);
+            //Check protocol
+            if (PLC_IOM_MID_ERROR == j)
+            {
+                plc_iom_check_print(i);
+                PLC_LOG_ERROR(plc_iom_err_proto);
+                return false;
+            }
         }
         //Weigth location
         w = PLC_APP->l_tab[i]->v_type;
@@ -173,6 +193,12 @@ bool plc_iom_check_and_sort(void)
     for (i = 0; i < o_end; i++)
     {
         plc_iom_check_print(i);
+        if (PLC_LT_M == PLC_APP->l_tab[i]->v_type)
+        {
+            /* Nothing to check and no bus address to weigh in the memory area */
+            PLC_APP->w_tab[i] = 0;
+            continue;
+        }
         //Weigth locations for protocol specific sort
         j = mid_from_pid(PLC_APP->l_tab[i]->proto);
         //Check location, plc_iom_registry[j].check(i) must print all error messages!
@@ -225,6 +251,13 @@ void plc_iom_get(void)
 
     for (i = 0; i < m_end; i++)
     {
+        if (PLC_LT_M == plc_curr_app->l_tab[i]->v_type)
+        {
+            /* The scan is the only writer of %M: reading a bus image over it
+             * would erase what the program stores there. Its location number
+             * is not a protocol either, so no registry entry serves it. */
+            continue;
+        }
         j = mid_from_pid(plc_curr_app->l_tab[i]->proto);
         plc_curr_app->w_tab[i] += plc_iom_registry[j].get(i);
     }
@@ -240,6 +273,11 @@ void plc_iom_set(void)
 
     for (i = m_begin; i < o_end; i++)
     {
+        if (PLC_LT_M == plc_curr_app->l_tab[i]->v_type)
+        {
+            /* %M is not sent to any bus */
+            continue;
+        }
         j = mid_from_pid(plc_curr_app->l_tab[i]->proto);
         plc_curr_app->w_tab[i] += plc_iom_registry[j].set(i);
     }
@@ -272,6 +310,11 @@ void plc_iom_poll(void)
 
         for (i = 0; i < o_end; i++)
         {
+            if (PLC_LT_M == plc_curr_app->l_tab[i]->v_type)
+            {
+                /* No driver schedules the memory area */
+                continue;
+            }
             j = mid_from_pid(plc_curr_app->l_tab[i]->proto);
             plc_curr_app->w_tab[i] += plc_iom_registry[j].sched(i, tick);
         }
