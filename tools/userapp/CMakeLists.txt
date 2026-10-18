@@ -1,0 +1,355 @@
+# Build a plc-rte user application (debug-enabled) as a loadable library.
+#
+# Usage:
+#   cmake -G "MinGW Makefiles" -S tools/userapp -B build/userapp ^
+#         -DAPP_NAME=userapp ^
+#         -DST_FILE=<abs path to app.st> ^
+#         -DC_SOURCES="file1.c;file2.c"        # optional hand-written C modules
+#   cmake --build build/userapp
+#
+# Re-run cmake (or "cmake --build build/userapp --target regen") after
+# editing the ST file / C sources: iec2c runs at configure time.
+#
+# Output: build/userapp/<APP_NAME>.dll  (+ app_stmts.h / app_stmts_loc.c,
+# cfuncs.map) ready to download to the runtime. Copy as userapp.dll into the
+# runtime working directory (build/out) for local testing.
+#
+# Pipeline:
+#   1. iec2c -d <ST>          -> generated C code with __PLC_HOOK() calls +
+#                                app_stmts.h / app_stmts_loc.c statement maps
+#   2. nm scan                -> plc_dbg_cfuncs.c (C function breakpoint table)
+#   3. gcc -shared            -> <APP_NAME>.dll (shim + generated + user code;
+#                                user code compiled with -finstrument-functions)
+
+cmake_minimum_required(VERSION 3.16)
+project(plc_userapp C)
+
+set(MATIEC_PREFIX "E:/auto/pyqt5-beremiz/matiec-30adcffcf8e6")
+set(PLCRTE_ROOT   "${CMAKE_CURRENT_LIST_DIR}/../..")
+
+set(IEC2C_EXE "${MATIEC_PREFIX}/build-cmake/iec2c.exe" CACHE FILEPATH "iec2c compiler")
+set(APP_NAME  "userapp" CACHE STRING "Output library name (without extension)")
+set(ST_FILE   ""        CACHE FILEPATH "ST source of the application")
+set(C_SOURCES ""        CACHE STRING "Optional hand-written C sources (debuggable, semicolon separated)")
+
+if(ST_FILE STREQUAL "")
+  message(FATAL_ERROR "Set ST_FILE=<path to .st> to build a user application")
+endif()
+get_filename_component(ST_FILE "${ST_FILE}" ABSOLUTE)
+if(NOT EXISTS "${ST_FILE}")
+  message(FATAL_ERROR "ST file not found: ${ST_FILE}")
+endif()
+if(NOT EXISTS "${IEC2C_EXE}")
+  message(FATAL_ERROR "iec2c not found: ${IEC2C_EXE}\nBuild it first:\n"
+    "  cmake -G \"MinGW Makefiles\" -S ${MATIEC_PREFIX} -B ${MATIEC_PREFIX}/build-cmake\n"
+    "  cmake --build ${MATIEC_PREFIX}/build-cmake")
+endif()
+
+get_filename_component(GCC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+
+# ---------------------------------------------------------------- iec2c pass
+# Runs at configure time (fast). "regen" target re-runs it plus cmake.
+execute_process(
+  COMMAND "${IEC2C_EXE}" -f -p -d
+          "-I${MATIEC_PREFIX}/lib"
+          "-T${CMAKE_CURRENT_BINARY_DIR}"
+          "${ST_FILE}"
+  RESULT_VARIABLE IEC2C_RES
+  OUTPUT_VARIABLE IEC2C_OUT ERROR_VARIABLE IEC2C_ERR)
+if(NOT IEC2C_RES EQUAL 0)
+  message(FATAL_ERROR "iec2c failed (${IEC2C_RES}):\n${IEC2C_OUT}\n${IEC2C_ERR}")
+endif()
+message(STATUS "iec2c: ${ST_FILE} OK")
+
+add_custom_target(regen
+  COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_SOURCE_DIR}" -B "${CMAKE_CURRENT_BINARY_DIR}"
+  COMMENT "regenerating userapp (re-runs iec2c)"
+  VERBATIM)
+
+file(GLOB GEN_SRCS "${CMAKE_CURRENT_BINARY_DIR}/*.c")
+if(NOT GEN_SRCS)
+  message(FATAL_ERROR "iec2c produced no C files in ${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+# POUS.c is a fragment textually included by res.c; app_stmts_loc.c is the
+# statement map consumed by the debugger client (parsed, not compiled);
+# app_vars.c / plc_dbg_cfuncs.c are generated below and appended explicitly.
+list(FILTER GEN_SRCS EXCLUDE REGEX "POUS\\.c$|plc_dbg_cfuncs\\.c$|app_vars\\.c$")
+
+# ------------------------------------------------------------- variable table
+# app_vars.c: index = VARIABLES.csv row index, {size, C expression} for every
+# scalar variable. The debugger client lists names from VARIABLES.csv and
+# reads/writes values through the runtime (which asks the shim via
+# app->dbg_var_ptr).
+set(VARS_C "${CMAKE_CURRENT_BINARY_DIR}/app_vars.c")
+set(VARS_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/gen_vars.cmake")
+file(WRITE "${VARS_SCRIPT}" "
+set(OUT \"${VARS_C}\")
+set(CSV \"${CMAKE_CURRENT_BINARY_DIR}/VARIABLES.csv\")
+if(NOT EXISTS \"\${CSV}\")
+  file(WRITE \"\${OUT}\" \"/* generated: no VARIABLES.csv */\\n\")
+  file(APPEND \"\${OUT}\" \"#include <stdint.h>\\n\")
+  file(APPEND \"\${OUT}\" \"typedef struct { uint8_t size; const void *ptr; } plc_app_var_t;\\n\")
+  file(APPEND \"\${OUT}\" \"const plc_app_var_t plc_app_vars[] = {{0, (void *)0}};\\n\")
+  file(APPEND \"\${OUT}\" \"const uint32_t plc_app_var_cnt = 0;\\n\")
+  return()
+endif()
+file(READ \"\${CSV}\" txt)
+string(REPLACE \"\\r\" \"\" txt \"\${txt}\")
+# the csv is semicolon separated and contains no commas of its own; turning
+# semicolons into commas first avoids CMake list escaping pitfalls
+string(REPLACE \";\" \",\" txt \"\${txt}\")
+string(REPLACE \"\\n\" \";\" txt \"\${txt}\")
+set(sizes_BOOL 1)
+set(sizes_SINT 1)
+set(sizes_BYTE 1)
+set(sizes_USINT 1)
+set(sizes_INT 2)
+set(sizes_WORD 2)
+set(sizes_UINT 2)
+set(sizes_DINT 4)
+set(sizes_DWORD 4)
+set(sizes_UDINT 4)
+set(sizes_REAL 4)
+set(sizes_LINT 8)
+set(sizes_LWORD 8)
+set(sizes_ULINT 8)
+set(sizes_LREAL 8)
+set(sizes_TIME 8)
+set(sizes_DATE 8)
+set(sizes_DT 8)
+set(sizes_TOD 8)
+set(entries \"\")
+set(progs \"\")
+foreach(row \${txt})
+  if(row MATCHES \"^//\")
+    continue()
+  endif()
+  string(REPLACE \",\" \";\" cols \"\${row}\")
+  list(LENGTH cols ncols)
+  if(ncols LESS 5)
+    continue()
+  endif()
+  list(GET cols 0 var_idx)
+  list(GET cols 1 var_class)
+  list(GET cols 2 var_name)
+  list(GET cols 4 var_type)
+  if(NOT var_idx MATCHES \"^[0-9]+$\")
+    continue()
+  endif()
+  if(NOT DEFINED sizes_\${var_type})
+    continue()  # not a scalar we can size
+  endif()
+  # C expression: CONFIG.RES.<PROG>.<SEG>... -> RES__<PROG>.<SEG>...
+  string(REPLACE \".\" \";\" segs \"\${var_name}\")
+  list(LENGTH segs nsegs)
+  if(nsegs LESS 4)
+    continue()
+  endif()
+  list(GET segs 0 s0)
+  list(GET segs 1 s1)
+  list(GET segs 2 s2)
+  if(NOT s0 STREQUAL \"CONFIG\" OR NOT s1 STREQUAL \"RES\")
+    continue()
+  endif()
+  set(expr \"RES__\${s2}\")
+  list(APPEND progs \"\${s2}\")
+  math(EXPR last \"\${nsegs} - 1\")
+  foreach(si RANGE 3 \${last})
+    list(GET segs \${si} s)
+    string(APPEND expr \".\${s}\")
+  endforeach()
+  list(APPEND entries \"\${var_idx}|\${sizes_\${var_type}}|\${expr}\")
+endforeach()
+list(REMOVE_DUPLICATES progs)
+file(WRITE \"\${OUT}\" \"/* generated from VARIABLES.csv: variable watch table */\\n\")
+file(APPEND \"\${OUT}\" \"#include <stdint.h>\\n\")
+file(APPEND \"\${OUT}\" \"#include \\\"POUS.h\\\"\\n\")
+foreach(p \${progs})
+  file(APPEND \"\${OUT}\" \"extern \${p}_PROGRAM RES__\${p};\\n\")
+endforeach()
+file(APPEND \"\${OUT}\" \"typedef struct { uint8_t size; const void *ptr; } plc_app_var_t;\\n\")
+file(APPEND \"\${OUT}\" \"const plc_app_var_t plc_app_vars[] = {\\n\")
+foreach(e \${entries})
+  string(REPLACE \"|\" \";\" e \${e})
+  list(GET e 0 i)
+  list(GET e 1 s)
+  list(GET e 2 x)
+  file(APPEND \"\${OUT}\" \"  [\${i}] = {\${s}, (const void *)&\${x}},\\n\")
+endforeach()
+set(cnt 0)
+list(LENGTH entries cnt)
+file(APPEND \"\${OUT}\" \"};\\n\")
+file(APPEND \"\${OUT}\" \"const uint32_t plc_app_var_cnt = \${cnt};\\n\")
+")
+# VARS_C depends on the csv which appears after iec2c runs at configure time;
+# generate it right here (after the iec2c execute_process above).
+execute_process(COMMAND "${CMAKE_COMMAND}" -P "${VARS_SCRIPT}"
+                RESULT_VARIABLE VARS_RES)
+if(NOT VARS_RES EQUAL 0)
+  message(WARNING "gen_vars failed (${VARS_RES}); variable watch disabled")
+endif()
+add_custom_command(
+  OUTPUT  "${VARS_C}"
+  COMMAND "${CMAKE_COMMAND}" -P "${VARS_SCRIPT}"
+  DEPENDS "${ST_FILE}" "${VARS_SCRIPT}"
+  COMMENT "gen_vars: building variable watch table"
+  VERBATIM)
+list(APPEND GEN_SRCS "${VARS_C}")
+
+# --------------------------------------------------- C function breakpoint tbl
+# nm the objects of the user C sources; every global text symbol (T) becomes
+# an entry of the breakpoint function table consumed by app_debug_shim.c.
+set(CFUNCS_C "${CMAKE_CURRENT_BINARY_DIR}/plc_dbg_cfuncs.c")
+if(NOT C_SOURCES STREQUAL "")
+  set(CFUNCS_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/gen_cfuncs.cmake")
+  # normalize to forward slashes: backslashes are escapes inside the
+  # generated cmake script
+  set(C_SOURCES_NORM "")
+  foreach(s ${C_SOURCES})
+    get_filename_component(s "${s}" ABSOLUTE)
+    file(TO_CMAKE_PATH "${s}" s)
+    list(APPEND C_SOURCES_NORM "${s}")
+  endforeach()
+  set(C_SOURCES "${C_SOURCES_NORM}")
+  file(WRITE "${CFUNCS_SCRIPT}" "
+set(OUT \"${CFUNCS_C}\")
+set(nm \"${GCC_DIR}/nm.exe\")
+set(BIN_DIR \"${CMAKE_CURRENT_BINARY_DIR}\")
+set(USER_SRCS \"${C_SOURCES}\")
+file(WRITE \"\${OUT}\" \"/* generated: C function breakpoint table */\\n\")
+file(APPEND \"\${OUT}\" \"#include <stdint.h>\\n\")
+file(APPEND \"\${OUT}\" \"typedef struct { const char *name; void *fn; } plc_dbg_cfunc_t;\\n\")
+set(count 0)
+set(pairs \"\")
+foreach(src IN LISTS USER_SRCS)
+  get_filename_component(base \"\${src}\" NAME)
+  set(obj \"\${BIN_DIR}/\${base}.obj\")
+  if(EXISTS \"\${obj}\")
+    execute_process(COMMAND \"\${nm}\" --defined-only \"\${obj}\"
+                    OUTPUT_VARIABLE syms OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET)
+    string(REPLACE \"\\n\" \";\" syms \"\${syms}\")
+    foreach(line \${syms})
+      if(line MATCHES \"^[0-9a-fA-F]+ T (.+)$\")
+        set(fn \${CMAKE_MATCH_1})
+        if(NOT fn MATCHES \"^__cyg_profile|^plc_dbg_hook\")
+          # MinGW prefixes symbol names with '_'; the C identifier has none.
+          set(ident \"\${fn}\")
+          if(ident MATCHES \"^_(.+)$\")
+            set(ident \"\${CMAKE_MATCH_1}\")
+          endif()
+          list(APPEND pairs \"\${fn}|\${ident}\")
+          math(EXPR count \"\${count} + 1\")
+        endif()
+      endif()
+    endforeach()
+  endif()
+endforeach()
+foreach(p \${pairs})
+  string(REPLACE \"|\" \";\" p \${p})
+  list(GET p 1 ident)
+  file(APPEND \"\${OUT}\" \"extern void \${ident}(void);\\n\")
+endforeach()
+file(APPEND \"\${OUT}\" \"const plc_dbg_cfunc_t plc_dbg_cfuncs[] = {\\n\")
+foreach(p \${pairs})
+  string(REPLACE \"|\" \";\" p \${p})
+  list(GET p 0 fn)
+  list(GET p 1 ident)
+  file(APPEND \"\${OUT}\" \"  {\\\"\${fn}\\\", (void *)\${ident}},\\n\")
+endforeach()
+file(APPEND \"\${OUT}\" \"};\\n\")
+file(APPEND \"\${OUT}\" \"const uint32_t plc_dbg_cfunc_cnt = \${count};\\n\")
+")
+  add_custom_command(
+    OUTPUT  "${CFUNCS_C}"
+    COMMAND "${CMAKE_COMMAND}" -P "${CFUNCS_SCRIPT}"
+    DEPENDS ${C_SOURCES}
+    COMMENT "nm: generating C function breakpoint table"
+    VERBATIM)
+else()
+  file(WRITE "${CFUNCS_C}" "
+/* generated: no user C modules */
+#include <stdint.h>
+typedef struct { const char *name; void *fn; } plc_dbg_cfunc_t;
+const plc_dbg_cfunc_t plc_dbg_cfuncs[] = {{\"__none__\", (void *)0}};
+const uint32_t plc_dbg_cfunc_cnt = 0;
+")
+endif()
+
+# -------------------------------------------------------------------- target
+set(USER_OBJS "")
+if(NOT C_SOURCES STREQUAL "")
+  foreach(src ${C_SOURCES})
+    get_filename_component(src "${src}" ABSOLUTE)
+    # each user C source is compiled separately, with instrumentation
+    get_filename_component(base "${src}" NAME)
+    set(objfile "${CMAKE_CURRENT_BINARY_DIR}/${base}.obj")
+    add_custom_command(
+      OUTPUT  "${objfile}"
+      COMMAND "${CMAKE_C_COMPILER}" -c -g -O0 -Wall -std=gnu99
+              -finstrument-functions
+              -DPLC_APP_DEBUG=1
+              -include ${PLCRTE_ROOT}/tools/userapp/app_dbg.h
+              "-I${PLCRTE_ROOT}/lib/C"
+              "-I${PLCRTE_ROOT}/include"
+              "-I${CMAKE_CURRENT_BINARY_DIR}"
+              "${src}" -o "${objfile}"
+      DEPENDS "${src}" "${PLCRTE_ROOT}/tools/userapp/app_dbg.h"
+      COMMENT "instrumenting ${base}"
+      VERBATIM)
+    list(APPEND USER_OBJS "${objfile}")
+  endforeach()
+endif()
+
+set(GEN_OBJS "")
+foreach(gsrc ${GEN_SRCS})
+  get_filename_component(gbase "${gsrc}" NAME)
+  set(gobjfile "${CMAKE_CURRENT_BINARY_DIR}/${gbase}.obj")
+  add_custom_command(
+    OUTPUT  "${gobjfile}"
+    COMMAND "${CMAKE_C_COMPILER}" -c -g -O0 -std=gnu99
+            -DPLC_APP_DEBUG=1
+            -include ${PLCRTE_ROOT}/tools/userapp/app_dbg.h
+            "-I${PLCRTE_ROOT}/lib/C"
+            "-I${CMAKE_CURRENT_BINARY_DIR}"
+            "${gsrc}" -o "${gobjfile}"
+    DEPENDS "${gsrc}"
+    COMMENT "compiling generated ${gbase}"
+    VERBATIM)
+  list(APPEND GEN_OBJS "${gobjfile}")
+endforeach()
+
+set(SHIM_OBJ "${CMAKE_CURRENT_BINARY_DIR}/app_debug_shim.c.obj")
+add_custom_command(
+  OUTPUT  "${SHIM_OBJ}"
+  COMMAND "${CMAKE_C_COMPILER}" -c -g -O0 -std=gnu99
+          -DPLC_APP_DEBUG=1
+          "-I${PLCRTE_ROOT}/lib/C"
+          "-I${PLCRTE_ROOT}/include"
+          "-I${CMAKE_CURRENT_BINARY_DIR}"
+          "${PLCRTE_ROOT}/tools/userapp/app_debug_shim.c" -o "${SHIM_OBJ}"
+  DEPENDS "${PLCRTE_ROOT}/tools/userapp/app_debug_shim.c"
+          "${CMAKE_CURRENT_BINARY_DIR}/LOCATED_VARIABLES.h"
+  COMMENT "compiling app_debug_shim.c"
+  VERBATIM)
+
+add_custom_target(${APP_NAME} ALL
+  COMMAND "${CMAKE_C_COMPILER}" -shared -g -O0
+          -o "${CMAKE_CURRENT_BINARY_DIR}/${APP_NAME}.dll"
+          "${SHIM_OBJ}" ${GEN_OBJS} ${USER_OBJS} "${CFUNCS_C}"
+          -Wl,--export-all-symbols
+  DEPENDS "${SHIM_OBJ}" ${GEN_OBJS} ${USER_OBJS} "${CFUNCS_C}"
+  COMMENT "linking ${APP_NAME}.dll"
+  VERBATIM)
+
+# nm map of exported symbols for the debugger client
+add_custom_command(TARGET ${APP_NAME} POST_BUILD
+  COMMAND "${GCC_DIR}/nm.exe" --defined-only
+          "${CMAKE_CURRENT_BINARY_DIR}/${APP_NAME}.dll"
+          > "${CMAKE_CURRENT_BINARY_DIR}/cfuncs.map"
+  VERBATIM)
+
+message(STATUS "userapp '${APP_NAME}':")
+message(STATUS "  ST file  : ${ST_FILE}")
+message(STATUS "  C sources: ${C_SOURCES}")
+message(STATUS "  output   : ${CMAKE_CURRENT_BINARY_DIR}/${APP_NAME}.dll")

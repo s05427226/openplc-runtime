@@ -48,6 +48,13 @@ extern void dbg_srv_init(void);
 #define SET_DOWNLOAD_FILE_NUM               27
 #define SET_DOWNLOAD_FILE_DATA              28
 
+/* PLC program debugger (plc_break.c / app_debug_shim.c) protocol states */
+#define GET_DBG_BP_HDR                      30 /* type + id + name_len       */
+#define GET_DBG_BP_NAME                     31
+#define GET_VAR2_IDX                        32
+#define GET_VARW_HDR                        33 /* idx + size                 */
+#define GET_VARW_DATA                       34
+
 //Commands
 #define DBG_CMD_START                       0x61
 #define DBG_CMD_STOP                        0x62
@@ -76,6 +83,19 @@ extern void dbg_srv_init(void);
 #define DBG_CMD_DOWNLOAD_FILE_NAME          0x76
 #define DBG_CMD_DOWNLOAD_FILE_NUM           0x77
 #define DBG_CMD_DOWNLOAD_FILE_DATA          0x78
+
+/* PLC program debugger extension (0x80..) */
+#define DBG_CMD_DBG_STATE                   0x80 /* query {state, hit_id}     */
+#define DBG_CMD_DBG_RESUME                  0x81
+#define DBG_CMD_DBG_STEP                    0x82
+#define DBG_CMD_DBG_SUSPEND                 0x83
+#define DBG_CMD_BP_SET                      0x84 /* {type,id,name_len,name}   */
+#define DBG_CMD_BP_CLR                      0x85 /* same payload as BP_SET    */
+#define DBG_CMD_VAR_READ                    0x86 /* {idx} -> {size,data}      */
+#define DBG_CMD_VAR_WRITE                   0x87 /* {idx,size,data}           */
+
+#define DBG_BP_TYPE_ST                      0
+#define DBG_BP_TYPE_CFUNC                   1
 
 #define DONWLOAD_NONE						0x00
 #define DOWNLOAD_COMPLETE					0x55
@@ -132,6 +152,19 @@ typedef struct
     struct timezone tz;
 } full_time_t;
 
+typedef struct
+{
+    uint8_t  type;     /* DBG_BP_TYPE_x */
+    uint32_t id;       /* ST statement id (type == ST) */
+    uint8_t  name_len; /* cfunc name length (type == CFUNC) */
+} bp_hdr_t;
+
+typedef struct
+{
+    uint32_t var_idx;
+    uint8_t  val_size;
+} varw_hdr_t;
+
 typedef union {
     get_id_t get_id;
     set_val_t set_val;
@@ -139,6 +172,8 @@ typedef union {
     get_lm_t get_log_msg;
     set_rtc_t set_rtc;
     full_time_t set_time;
+    bp_hdr_t bp_hdr;
+    varw_hdr_t varw;
 } tr_vars_t;
 
 typedef struct
@@ -154,6 +189,8 @@ typedef struct
     unsigned char *data;
 
     void (*data_hook)(void);
+
+    bool bp_is_set; /* BP_SET / BP_CLR shared payload states */
 
     tr_vars_t tr;
     tr_buf_t tr_buf;

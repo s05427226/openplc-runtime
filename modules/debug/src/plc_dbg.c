@@ -11,6 +11,7 @@
 #include <plc_config.h>
 #include <plc_backup.h>
 #include <plc/plc_dbg.h>
+#include <plc/plc_break.h>
 #include <plc_file.h>
 #include <plc/plc_hw.h>
 #include <plc_rtc.h>
@@ -71,13 +72,26 @@ int dbg_srv_read(unsigned char *d, unsigned short n)
 
 void dbg_init(void)
 {
-    if(g_fd = CreateTcpSvrSocket(NULL, DBG_PORT))
+    /* The debug server port defaults to DBG_PORT and can be overridden with
+     * the PLC_DBG_PORT environment variable: the PLCEdge IDE permanently
+     * occupies 6666 with its classic Beremiz protocol, so the program
+     * debugger must be able to run its runtime instance on another port. */
+    int port = DBG_PORT;
+    const char *env = getenv("PLC_DBG_PORT");
+    if (NULL != env && atoi(env) > 0)
+        port = atoi(env);
+
+    /* CreateTcpSvrSocket returns the fd or PAL_SOCKET_INVALID (-1) on error;
+     * the old truthiness check treated -1 as success and let a second runtime
+     * instance spin on accept(-1) while believing it owned the port. */
+    g_fd = CreateTcpSvrSocket(NULL, port);
+    if(g_fd >= 0)
     {
-        printf("Create dbg socket on %d successfully.\n", DBG_PORT);
+        printf("Create dbg socket on %d successfully.\n", port);
     }
     else
     {
-        printf("Create dbg socket on %d failed.\n", DBG_PORT);
+        printf("Create dbg socket on %d failed.\n", port);
         return;
     }
 
@@ -98,6 +112,69 @@ void dbg_init(void)
     }
 }
 
+
+/*---------------------------------------------------------------------------*/
+/* Debugger extension helpers */
+
+/* Storage of a variable by VARIABLES.csv index: address + size.
+ *
+ * For dynamically loaded apps the entry point is resolved by symbol name
+ * instead of the ABI struct field: an app built against an older ABI has no
+ * dbg_var_ptr field at all, and reading past its (shorter) ABI struct would
+ * fetch garbage - calling it crashes the whole runtime (observed: a stale
+ * debugger client deploying an old dll, then VAR_READ jumped to 0xffffffff).
+ * The statically linked default app always matches the runtime layout, so its
+ * ABI field is used directly. */
+extern void *get_app_sym(const char *name);
+
+static const void *dbg_var_ptr(uint32_t idx, uint8_t *sz)
+{
+    typedef const void *(*var_ptr_fn_t)(uint32_t, uint8_t *);
+    plc_app_abi_t *app = plc_curr_app;
+    var_ptr_fn_t fn;
+    const void *ptr;
+    uint8_t size = 0;
+
+    if (NULL == app)
+        return NULL;
+
+    if (app == &plc_app_default)
+        fn = app->dbg_var_ptr;
+    else
+        fn = (var_ptr_fn_t) get_app_sym("dbg_var_ptr");
+
+    if (NULL == fn)
+        return NULL;
+
+    ptr = fn(idx, &size);
+    if (NULL == ptr || 0 == size)
+        return NULL;
+    *sz = size;
+    return ptr;
+}
+
+/* Apply a BP_SET / BP_CLR request. The header is in tr.bp_hdr, an optional
+ * cfunc name (name_len bytes, not NUL terminated) in tr_buf.data. */
+static void plc_dbg_bp_apply(bool is_set)
+{
+    bp_hdr_t *h = &plc_dbg_ctrl.tr.bp_hdr;
+
+    if (DBG_BP_TYPE_CFUNC == h->type)
+    {
+        if (is_set)
+            plc_dbg_bp_add_cfunc((char *) &plc_dbg_ctrl.tr_buf.data[0], h->name_len);
+        else
+            plc_dbg_bp_del_cfunc(h->name_len ? (char *) &plc_dbg_ctrl.tr_buf.data[0] : NULL,
+                                 h->name_len);
+    }
+    else
+    {
+        if (is_set)
+            plc_dbg_bp_add_st(h->id);
+        else
+            plc_dbg_bp_del_st(h->id);
+    }
+}
 
 void dbg_handler(void)
 {
@@ -321,6 +398,204 @@ void dbg_handler(void)
                 plc_dbg_ctrl.data_len = sizeof(full_time_t);
                 plc_dbg_ctrl.data = (uint8_t *) &plc_dbg_ctrl.tr.set_rtc;
                 break;
+
+            /*==================================================================
+             * PLC program debugger extension
+             *==================================================================*/
+            case DBG_CMD_DBG_STATE:
+            {
+                uint32_t st = PLC_DBG_ST_NO_DEBUG;
+                uint32_t hit = 0;
+                plc_dbg_ctx_t *ctx = plc_dbg_ctx_get();
+
+                if (ctx->attached)
+                {
+                    st = ctx->state;
+                    hit = ctx->hit_id;
+                }
+                memcpy(&plc_dbg_ctrl.tr_buf.data[0], &st, sizeof(st));
+                memcpy(&plc_dbg_ctrl.tr_buf.data[4], &hit, sizeof(hit));
+
+                plc_dbg_ctrl.state = PUT_LC_LEN;
+                plc_dbg_ctrl.tmp_len = 4;
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
+                plc_dbg_ctrl.data_len = 8;
+                plc_dbg_ctrl.data = (uint8_t *) &plc_dbg_ctrl.tr_buf.data[0];
+                break;
+            }
+
+            case DBG_CMD_DBG_RESUME:
+                plc_dbg_ctx_get()->cmd = PLC_DBG_CMD_RUN;
+                plc_dbg_ctrl.state = GET_CMD;
+                break;
+
+            case DBG_CMD_DBG_STEP:
+            {
+                plc_dbg_ctx_t *ctx = plc_dbg_ctx_get();
+                if (PLC_DBG_ST_SUSPENDED == ctx->state)
+                    ctx->cmd = PLC_DBG_CMD_STEP; /* waiter picks it up */
+                else
+                    ctx->step_pending = 1;       /* running: break at next hook */
+                plc_dbg_ctrl.state = GET_CMD;
+                break;
+            }
+
+            case DBG_CMD_DBG_SUSPEND:
+                plc_dbg_ctx_get()->suspend_arm = 1;
+                plc_dbg_ctrl.state = GET_CMD;
+                break;
+
+            case DBG_CMD_BP_SET:
+                plc_dbg_ctrl.state = GET_DBG_BP_HDR;
+                plc_dbg_ctrl.tmp_len = 6;
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.tr_buf.data[0];
+                plc_dbg_ctrl.bp_is_set = true;
+                break;
+
+            case DBG_CMD_BP_CLR:
+                plc_dbg_ctrl.state = GET_DBG_BP_HDR;
+                plc_dbg_ctrl.tmp_len = 6;
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.tr_buf.data[0];
+                plc_dbg_ctrl.bp_is_set = false;
+                break;
+
+            case DBG_CMD_VAR_READ:
+                plc_dbg_ctrl.state = GET_VAR2_IDX;
+                plc_dbg_ctrl.tmp_len = 4;
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.tr.set_val.var_idx;
+                break;
+
+            case DBG_CMD_VAR_WRITE:
+                plc_dbg_ctrl.state = GET_VARW_HDR;
+                plc_dbg_ctrl.tmp_len = 5;
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.tr.varw.var_idx;
+                break;
+            }
+            break;
+        //==========================================================================================
+        /* Debugger extension payload and transfer states. */
+        case GET_DBG_BP_HDR:
+            if (plc_dbg_ctrl.tmp_len) {
+                //Must read before timeout!
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if (read_res <= 0)
+                    return;
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+                bp_hdr_t *h = &plc_dbg_ctrl.tr.bp_hdr;
+                uint8_t *b = &plc_dbg_ctrl.tr_buf.data[0];
+
+                h->type     = b[0];
+                memcpy(&h->id, &b[1], sizeof(h->id));
+                h->name_len = b[5];
+
+                if (DBG_BP_TYPE_CFUNC == h->type && 0 < h->name_len &&
+                    h->name_len <= 128) {
+                    plc_dbg_ctrl.state = GET_DBG_BP_NAME;
+                    plc_dbg_ctrl.data = (uint8_t *) &plc_dbg_ctrl.tr_buf.data[0];
+                    plc_dbg_ctrl.data_len = h->name_len;
+                    plc_dbg_ctrl.tmp_len = 0;
+                    plc_dbg_ctrl.tmp = (uint8_t *) 0;
+                } else {
+                    h->name_len = 0;
+                    plc_dbg_bp_apply(plc_dbg_ctrl.bp_is_set);
+                    plc_dbg_ctrl.state = GET_CMD;
+                }
+            }
+            break;
+
+        case GET_DBG_BP_NAME:
+            if (plc_dbg_ctrl.data_len) {
+                int read_res = dbg_srv_read(plc_dbg_ctrl.data, plc_dbg_ctrl.data_len);
+                if (read_res <= 0)
+                    return;
+                plc_dbg_ctrl.data += read_res;
+                plc_dbg_ctrl.data_len -= read_res;
+            } else {
+                PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+                plc_dbg_bp_apply(plc_dbg_ctrl.bp_is_set);
+                plc_dbg_ctrl.state = GET_CMD;
+            }
+            break;
+
+        case GET_VAR2_IDX:
+            if (plc_dbg_ctrl.tmp_len) {
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if (read_res <= 0)
+                    return;
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+                const void *vptr = dbg_var_ptr((uint32_t) plc_dbg_ctrl.tr.set_val.var_idx,
+                                               &plc_dbg_ctrl.tr.varw.val_size);
+                if (vptr) {
+                    memcpy(&plc_dbg_ctrl.tr_buf.data[1], vptr,
+                           plc_dbg_ctrl.tr.varw.val_size);
+                } else {
+                    plc_dbg_ctrl.tr.varw.val_size = 0;
+                }
+                plc_dbg_ctrl.tr_buf.data[0] = plc_dbg_ctrl.tr.varw.val_size;
+
+                plc_dbg_ctrl.state = PUT_LC_LEN;
+                plc_dbg_ctrl.tmp_len = 4;
+                plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
+                plc_dbg_ctrl.data_len = 1 + plc_dbg_ctrl.tr.varw.val_size;
+                plc_dbg_ctrl.data = (uint8_t *) &plc_dbg_ctrl.tr_buf.data[0];
+            }
+            break;
+
+        case GET_VARW_HDR:
+            if (plc_dbg_ctrl.tmp_len) {
+                int read_res = dbg_srv_read(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
+                if (read_res <= 0)
+                    return;
+                plc_dbg_ctrl.tmp += read_res;
+                plc_dbg_ctrl.tmp_len -= read_res;
+            } else {
+                PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+                varw_hdr_t *h = &plc_dbg_ctrl.tr.varw;
+                uint8_t *b = (uint8_t *) &h->var_idx; /* staging: 5 raw bytes */
+                h->var_idx  = (uint32_t) b[0] | ((uint32_t) b[1] << 8) |
+                              ((uint32_t) b[2] << 16) | ((uint32_t) b[3] << 24);
+                h->val_size = b[4];
+
+                if (h->val_size > 0) {
+                    plc_dbg_ctrl.state = GET_VARW_DATA;
+                    plc_dbg_ctrl.data = (uint8_t *) &plc_dbg_ctrl.tr_buf.data[0];
+                    plc_dbg_ctrl.data_len = h->val_size;
+                } else {
+                    plc_dbg_ctrl.state = GET_CMD;
+                }
+            }
+            break;
+
+        case GET_VARW_DATA:
+            if (plc_dbg_ctrl.data_len) {
+                int read_res = dbg_srv_read(plc_dbg_ctrl.data, plc_dbg_ctrl.data_len);
+                if (read_res <= 0)
+                    return;
+                plc_dbg_ctrl.data += read_res;
+                plc_dbg_ctrl.data_len -= read_res;
+            } else {
+                PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+
+                varw_hdr_t *h = &plc_dbg_ctrl.tr.varw;
+                uint8_t sz = h->val_size;
+                void *vptr = (void *) dbg_var_ptr(h->var_idx, &sz);
+                if (vptr) {
+                    if (sz > h->val_size)
+                        sz = h->val_size;
+                    if (sz > 0)
+                        memcpy(vptr, &plc_dbg_ctrl.tr_buf.data[0], sz);
+                }
+                plc_dbg_ctrl.state = GET_CMD;
             }
             break;
         //==========================================================================================
@@ -802,7 +1077,16 @@ void plc_app_start()
     if(plc_state == PLC_STATE_STARTED)
         return;
 
-    plc_curr_app->start(0, 0);
+    /* Hand the shared debug context to the application. Apps built without
+     * debug support simply ignore argv (startPLC(0, NULL) behaviour). */
+    char dbg_arg[16 + 2 * sizeof(void *)];
+    char *app_argv[2];
+    snprintf(dbg_arg, sizeof(dbg_arg), "--dbg-ctx=0x%08lx",
+             (unsigned long)(uintptr_t) plc_dbg_ctx_get());
+    app_argv[0] = (char *)"plc_app";
+    app_argv[1] = dbg_arg;
+
+    plc_curr_app->start(2, app_argv);
     plc_iom_start();
     plc_state = PLC_STATE_STARTED;
 }

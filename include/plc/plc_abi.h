@@ -84,6 +84,10 @@ typedef struct
     uint32_t (*log_msg_get)(uint8_t, uint32_t, char*, uint32_t, uint32_t*, uint32_t*, uint32_t*);
     void     (*log_cnt_reset)(void);
     int (*log_msg_post)(uint8_t, char*, uint32_t);
+
+    /* Program debugger: storage of a variable (VARIABLES.csv index).
+     * Returns the variable address and stores its size in *sz, or NULL. */
+    const void * (*dbg_var_ptr)(uint32_t, uint8_t *);
 }
 plc_app_abi_t;
 

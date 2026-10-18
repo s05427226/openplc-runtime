@@ -47,3 +47,17 @@ void removeEntry()
 
     pal_dl_close(&plc_app_lib);
 }
+
+/*
+ * Resolve a symbol in the currently loaded application library.
+ * Returns NULL when no library is loaded or the symbol is missing; callers
+ * can use this to detect optional application features without relying on
+ * the plc_app_abi_t layout (which may differ between ABI generations).
+ */
+void *get_app_sym(const char *name)
+{
+    if (plc_app_lib.handle == NULL)
+        return NULL;
+
+    return pal_dl_sym(&plc_app_lib, name);
+}

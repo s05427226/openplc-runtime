@@ -7,6 +7,6 @@
 #############################################################################
 
 PLC_ADD_MODULE(debug
-    SOURCES src/plc_dbg.c
+    SOURCES src/plc_dbg.c src/plc_break.c
     DEPS    plc_pal plc_core plc_mod_net plc_mod_storage plc_proto)
 

@@ -249,6 +249,13 @@ static void RegisterDebugVariable(int idx, void* force)
     return;
 }
 
+static const void *DefaultVarPtr(uint32_t idx, uint8_t *sz)
+{
+    (void)idx;
+    *sz = 0;
+    return NULL;
+}
+
 const plc_app_abi_t plc_app_default =
 {
     .id   = "DEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF",
@@ -269,7 +276,9 @@ const plc_app_abi_t plc_app_default =
     .log_cnt_get   = GetLogCount,
     .log_msg_get   = GetLogMessage,
     .log_cnt_reset = ResetLogCount,
-    .log_msg_post  = LogMessage
+    .log_msg_post  = LogMessage,
+
+    .dbg_var_ptr   = DefaultVarPtr
 };
 
 static bool plc_check_code(uint32_t * addr)
