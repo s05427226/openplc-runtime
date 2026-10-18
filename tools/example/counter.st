@@ -1,5 +1,15 @@
 (* plc-rte debugger demo application *)
 
+(* External hand-written C function (implemented in fastfunc.c): declared
+ * without a body, so iec2c emits only its prototype and the linker resolves
+ * the call against the instrumented user C module. *)
+FUNCTION scale_value : INT
+VAR_INPUT
+    value : INT;
+    gain  : INT;
+END_VAR
+END_FUNCTION
+
 FUNCTION_BLOCK counter_fb
 VAR_INPUT
     enable : BOOL;
@@ -35,7 +45,7 @@ VAR
     cycle    : INT := 0;
 END_VAR
     counter(enable := enable);
-    temp := counter.value * 2;
+    temp := scale_value(counter.value, 200);
     IF temp > setpoint THEN
         temp := setpoint;
     END_IF;

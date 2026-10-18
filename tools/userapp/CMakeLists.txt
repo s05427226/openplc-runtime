@@ -199,18 +199,58 @@ list(APPEND GEN_SRCS "${VARS_C}")
 # --------------------------------------------------- C function breakpoint tbl
 # nm the objects of the user C sources; every global text symbol (T) becomes
 # an entry of the breakpoint function table consumed by app_debug_shim.c.
+# The table is generated AFTER USER_OBJS are compiled (custom command below,
+# depending on the objs): nm must see fresh object files or stale symbols
+# poison the link.
 set(CFUNCS_C "${CMAKE_CURRENT_BINARY_DIR}/plc_dbg_cfuncs.c")
+# normalize to forward slashes: backslashes are escapes inside the
+# generated cmake script, and the compile commands need cmake paths
+set(C_SOURCES_NORM "")
+foreach(s ${C_SOURCES})
+  get_filename_component(s "${s}" ABSOLUTE)
+  file(TO_CMAKE_PATH "${s}" s)
+  list(APPEND C_SOURCES_NORM "${s}")
+endforeach()
+set(C_SOURCES "${C_SOURCES_NORM}")
+
+if(C_SOURCES STREQUAL "")
+  file(WRITE "${CFUNCS_C}" "
+/* generated: no user C modules */
+#include <stdint.h>
+typedef struct { const char *name; void *fn; } plc_dbg_cfunc_t;
+const plc_dbg_cfunc_t plc_dbg_cfuncs[] = {{\"__none__\", (void *)0}};
+const uint32_t plc_dbg_cfunc_cnt = 0;
+")
+endif()
+
+# -------------------------------------------------------------------- target
+set(USER_OBJS "")
+if(NOT C_SOURCES STREQUAL "")
+  foreach(src ${C_SOURCES})
+    get_filename_component(src "${src}" ABSOLUTE)
+    # each user C source is compiled separately, with instrumentation
+    get_filename_component(base "${src}" NAME)
+    set(objfile "${CMAKE_CURRENT_BINARY_DIR}/${base}.obj")
+    add_custom_command(
+      OUTPUT  "${objfile}"
+      COMMAND "${CMAKE_C_COMPILER}" -c -g -O0 -Wall -std=gnu99
+              -finstrument-functions
+              -DPLC_APP_DEBUG=1
+              -include ${PLCRTE_ROOT}/tools/userapp/app_dbg.h
+              "-I${PLCRTE_ROOT}/lib/C"
+              "-I${PLCRTE_ROOT}/include"
+              "-I${CMAKE_CURRENT_BINARY_DIR}"
+              "${src}" -o "${objfile}"
+      DEPENDS "${src}" "${PLCRTE_ROOT}/tools/userapp/app_dbg.h"
+      COMMENT "instrumenting ${base}"
+      VERBATIM)
+    list(APPEND USER_OBJS "${objfile}")
+  endforeach()
+endif()
+
+# nm scan of the freshly built user objs -> C function breakpoint table
 if(NOT C_SOURCES STREQUAL "")
   set(CFUNCS_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/gen_cfuncs.cmake")
-  # normalize to forward slashes: backslashes are escapes inside the
-  # generated cmake script
-  set(C_SOURCES_NORM "")
-  foreach(s ${C_SOURCES})
-    get_filename_component(s "${s}" ABSOLUTE)
-    file(TO_CMAKE_PATH "${s}" s)
-    list(APPEND C_SOURCES_NORM "${s}")
-  endforeach()
-  set(C_SOURCES "${C_SOURCES_NORM}")
   file(WRITE "${CFUNCS_SCRIPT}" "
 set(OUT \"${CFUNCS_C}\")
 set(nm \"${GCC_DIR}/nm.exe\")
@@ -255,7 +295,7 @@ foreach(p \${pairs})
   string(REPLACE \"|\" \";\" p \${p})
   list(GET p 0 fn)
   list(GET p 1 ident)
-  file(APPEND \"\${OUT}\" \"  {\\\"\${fn}\\\", (void *)\${ident}},\\n\")
+  file(APPEND \"\${OUT}\" \"  {\\\"\${ident}\\\", (void *)\${ident}},\\n\")
 endforeach()
 file(APPEND \"\${OUT}\" \"};\\n\")
 file(APPEND \"\${OUT}\" \"const uint32_t plc_dbg_cfunc_cnt = \${count};\\n\")
@@ -263,42 +303,9 @@ file(APPEND \"\${OUT}\" \"const uint32_t plc_dbg_cfunc_cnt = \${count};\\n\")
   add_custom_command(
     OUTPUT  "${CFUNCS_C}"
     COMMAND "${CMAKE_COMMAND}" -P "${CFUNCS_SCRIPT}"
-    DEPENDS ${C_SOURCES}
+    DEPENDS ${USER_OBJS}
     COMMENT "nm: generating C function breakpoint table"
     VERBATIM)
-else()
-  file(WRITE "${CFUNCS_C}" "
-/* generated: no user C modules */
-#include <stdint.h>
-typedef struct { const char *name; void *fn; } plc_dbg_cfunc_t;
-const plc_dbg_cfunc_t plc_dbg_cfuncs[] = {{\"__none__\", (void *)0}};
-const uint32_t plc_dbg_cfunc_cnt = 0;
-")
-endif()
-
-# -------------------------------------------------------------------- target
-set(USER_OBJS "")
-if(NOT C_SOURCES STREQUAL "")
-  foreach(src ${C_SOURCES})
-    get_filename_component(src "${src}" ABSOLUTE)
-    # each user C source is compiled separately, with instrumentation
-    get_filename_component(base "${src}" NAME)
-    set(objfile "${CMAKE_CURRENT_BINARY_DIR}/${base}.obj")
-    add_custom_command(
-      OUTPUT  "${objfile}"
-      COMMAND "${CMAKE_C_COMPILER}" -c -g -O0 -Wall -std=gnu99
-              -finstrument-functions
-              -DPLC_APP_DEBUG=1
-              -include ${PLCRTE_ROOT}/tools/userapp/app_dbg.h
-              "-I${PLCRTE_ROOT}/lib/C"
-              "-I${PLCRTE_ROOT}/include"
-              "-I${CMAKE_CURRENT_BINARY_DIR}"
-              "${src}" -o "${objfile}"
-      DEPENDS "${src}" "${PLCRTE_ROOT}/tools/userapp/app_dbg.h"
-      COMMENT "instrumenting ${base}"
-      VERBATIM)
-    list(APPEND USER_OBJS "${objfile}")
-  endforeach()
 endif()
 
 set(GEN_OBJS "")
