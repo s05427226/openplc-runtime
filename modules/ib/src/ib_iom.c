@@ -226,12 +226,24 @@ void ib_iom_poll(uint32_t tick) { (void)tick; }
 
 uint32_t ib_iom_weigth(uint16_t lid)
 {
+    /* A %M location is PLC memory, not a point of the remote I/O: it has no
+     * bus address to sort on. */
+    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
+        return 0;
+    }
     return PLC_APP->l_tab[lid]->a_data[0];
 }
 
 uint32_t ib_iom_get(uint16_t lid)
 {
     uint32_t proto = PLC_APP->l_tab[lid]->proto;
+
+    /* The input image must not be written over %M: the scan is the only
+     * writer of the memory area, copying the image in would erase the values
+     * the program stores there. */
+    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
+        return 0;
+    }
 
     if (IB_IOM_ENABLED == 0) {
         return 0;
@@ -270,6 +282,11 @@ uint32_t ib_iom_get(uint16_t lid)
 uint32_t ib_iom_set(uint16_t lid)
 {
     uint32_t proto = PLC_APP->l_tab[lid]->proto;
+
+    /* %M is not an output of the remote I/O either */
+    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
+        return 0;
+    }
 
     if (IB_IOM_ENABLED == 0) {
         return 0;

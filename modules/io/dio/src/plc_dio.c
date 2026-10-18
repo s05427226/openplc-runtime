@@ -61,6 +61,12 @@ uint32_t plc_dio_get(uint16_t i)
 {
     uint32_t proto = 0, v_size = 0, a_data = 0;
 
+    /* %M locations are PLC memory: the input image must not be copied over
+     * them, and they carry no GPIO address to read. */
+    if (plc_iom.l_tab[i]->v_type == PLC_LT_M) {
+        return 0;
+    }
+
     proto = plc_iom.l_tab[i]->proto;              //plc_curr_app->l_tab[i]->proto;
     v_size = plc_iom.l_tab[i]->v_size;            //plc_curr_app->l_tab[i]->v_size;
     a_data = (*(plc_iom.l_tab[i]->a_data)) & 0x7; //(*(plc_curr_app->l_tab[i]->a_data))&0x7;
@@ -110,6 +116,11 @@ uint32_t plc_dio_get(uint16_t i)
 uint32_t plc_dio_set(uint16_t i)
 {
     uint32_t proto = 0, v_size = 0, a_data = 0;
+
+    /* %M is neither an input nor an output of the local I/O */
+    if (plc_curr_app->l_tab[i]->v_type == PLC_LT_M) {
+        return 0;
+    }
 
     proto = plc_curr_app->l_tab[i]->proto;
     v_size = plc_curr_app->l_tab[i]->v_size;
@@ -189,5 +200,9 @@ bool plc_dio_check(uint16_t lid)
 
 uint32_t plc_dio_weigth(uint16_t lid)
 {
+    /* %M has no GPIO address */
+    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
+        return 0;
+    }
     return PLC_APP->l_tab[lid]->a_data[0];
 }
