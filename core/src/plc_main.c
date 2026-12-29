@@ -133,17 +133,18 @@ int main()
     {
         set_dbg_mode(plc_dbg_jmpr_get());
 
-        if(prev_dbg_mode != is_in_dbg_mode())
+        /* Cache the debug mode once per scan instead of re-reading it three
+         * times; a mechanical jumper only changes between scans anyway. */
+        bool dbg_mode = is_in_dbg_mode();
+        if (prev_dbg_mode != dbg_mode)
         {
-            prev_dbg_mode = is_in_dbg_mode();
-            if(is_in_dbg_mode())
+            prev_dbg_mode = dbg_mode;
+            if (dbg_mode)
                 plc_app_stop();
             else
                 plc_app_start();
             continue;
         }
-
-        prev_dbg_mode = is_in_dbg_mode();
 
         if (PLC_STATE_STARTED == plc_state)
         {

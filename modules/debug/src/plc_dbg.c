@@ -46,28 +46,20 @@ static int g_client = -1;
 /* This function is used to write data to socket. */
 int dbg_srv_write(unsigned char *d, unsigned short n)
 {
-    int res = 0;
-    PLC_DISABLE_INTERRUPTS();
-
-    if(g_client > 0)
-        res = TcpSend(g_client, d, n, 0);
-
-    PLC_ENABLE_INTERRUPTS();
-    return res; /*Return number of bytes written.*/
+    /* g_client is only touched by the single dbg_server thread. Never disable
+     * interrupts around a blocking socket call: on bare-metal / RT-Thread that
+     * would stall the PLC scan and timer tick for up to the socket timeout. */
+    if (g_client > 0)
+        return TcpSend(g_client, d, n, 0);
+    return 0; /*Return number of bytes written.*/
 }
 
 /* This function is used to read data from socket. */
 int dbg_srv_read(unsigned char *d, unsigned short n)
 {
-    int res = 0;
-    PLC_DISABLE_INTERRUPTS();
-
-    if(g_client > 0)
-        res = TcpRecv(g_client, d, n, 0);
-
-    PLC_ENABLE_INTERRUPTS();
-
-    return res; /*Return number of bytes red.*/
+    if (g_client > 0)
+        return TcpRecv(g_client, d, n, 0);
+    return 0; /*Return number of bytes red.*/
 }
 
 void dbg_init(void)

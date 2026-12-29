@@ -71,7 +71,6 @@ int ib_pkt_encode(const ib_pkt_t *pkt, uint8_t *buf, uint16_t cap, uint16_t *out
 {
     uint16_t total;
     uint16_t crc;
-    uint16_t i;
 
     if ((pkt == NULL) || (buf == NULL)) {
         return IB_EARG;
@@ -93,8 +92,8 @@ int ib_pkt_encode(const ib_pkt_t *pkt, uint8_t *buf, uint16_t cap, uint16_t *out
     buf[5] = pkt->flags;
     buf[6] = pkt->len;
 
-    for (i = 0; i < pkt->len; i++) {
-        buf[IB_HDR_LEN + i] = pkt->payload[i];
+    if (pkt->len > 0u) {
+        memcpy(&buf[IB_HDR_LEN], pkt->payload, pkt->len);
     }
 
     crc = ib_crc16(buf, (uint16_t)(IB_HDR_LEN + pkt->len));
@@ -112,7 +111,6 @@ int ib_pkt_decode(const uint8_t *buf, uint16_t len, ib_pkt_t *pkt)
     uint16_t payload_len;
     uint16_t crc_rx;
     uint16_t crc_calc;
-    uint16_t i;
 
     if ((buf == NULL) || (pkt == NULL)) {
         return IB_EARG;
@@ -149,8 +147,8 @@ int ib_pkt_decode(const uint8_t *buf, uint16_t len, ib_pkt_t *pkt)
     pkt->flags = buf[5];
     pkt->len   = (uint8_t)payload_len;
 
-    for (i = 0; i < payload_len; i++) {
-        pkt->payload[i] = buf[IB_HDR_LEN + i];
+    if (payload_len > 0u) {
+        memcpy(pkt->payload, &buf[IB_HDR_LEN], payload_len);
     }
 
     return IB_OK;

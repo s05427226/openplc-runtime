@@ -109,6 +109,10 @@ extern const uint32_t      plc_app_var_cnt;
 
 static plc_dbg_ctx_t *dbg_ctx = NULL;
 static uint8_t dbg_last_gen = 0;
+/* Cached in dbg_cfuncs_resolve(): number of resolved, enabled C function
+ * breakpoints. Lets __cyg_profile_func_enter() skip the linear function-table
+ * scan entirely when no C function breakpoint is active (the common case). */
+static uint32_t dbg_active_cfunc_bp = 0;
 
 /* Resolve C function breakpoints by name against the function table.
  * Called whenever the runtime side bumps bp_gen. */
@@ -116,6 +120,7 @@ __attribute__((no_instrument_function))
 static void dbg_cfuncs_resolve(void)
 {
     plc_dbg_ctx_t *c = dbg_ctx;
+    uint32_t active = 0;
 
     if (NULL == c || 0 == c->attached)
         return;
@@ -123,22 +128,28 @@ static void dbg_cfuncs_resolve(void)
     for (uint32_t b = 0; b < c->bp_count; b++)
     {
         plc_dbg_bp_t *bp = &c->bp[b];
-        if (PLC_DBG_BP_CFUNC != bp->is_c || bp->resolved)
+        if (PLC_DBG_BP_CFUNC != bp->is_c)
             continue;
 
-        for (uint32_t f = 0; f < plc_dbg_cfunc_cnt; f++)
+        if (!bp->resolved)
         {
-            const char *name = plc_dbg_cfuncs[f].name;
-            if (strlen(name) == bp->name_len &&
-                0 == memcmp(name, bp->name, bp->name_len))
+            for (uint32_t f = 0; f < plc_dbg_cfunc_cnt; f++)
             {
-                bp->id       = PLC_DBG_CFUNC_FLAG | f;
-                bp->resolved = 1;
-                bp->enabled  = 1;
-                break;
+                const char *name = plc_dbg_cfuncs[f].name;
+                if (strlen(name) == bp->name_len &&
+                    0 == memcmp(name, bp->name, bp->name_len))
+                {
+                    bp->id       = PLC_DBG_CFUNC_FLAG | f;
+                    bp->resolved = 1;
+                    bp->enabled  = 1;
+                    break;
+                }
             }
         }
+        if (bp->resolved && bp->enabled)
+            active++;
     }
+    dbg_active_cfunc_bp = active;
 }
 
 /*
@@ -215,7 +226,17 @@ void __cyg_profile_func_enter(void *fn, void *call_site)
     plc_dbg_ctx_t *c = dbg_ctx;
 
     (void)call_site;
-    if (NULL == c || !c->attached || 0 == plc_dbg_cfunc_cnt)
+    if (NULL == c || !c->attached)
+        return;
+
+    /* A pure-C application has no statement hooks to call plc_dbg_hook(), so
+     * refresh the resolved breakpoint cache here when the server changes it. */
+    if (c->bp_gen != dbg_last_gen)
+    {
+        dbg_last_gen = c->bp_gen;
+        dbg_cfuncs_resolve();
+    }
+    if (0 == dbg_active_cfunc_bp)
         return;
 
     for (uint32_t f = 0; f < plc_dbg_cfunc_cnt; f++)
