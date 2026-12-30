@@ -1,4 +1,5 @@
 #include <plc_dio.h>
+#include <plc/plc_image.h>
 
 #include <plc_config.h>
 #include <plc/plc_abi.h>
@@ -33,6 +34,8 @@ uint8_t *g_u8_input_data;
 uint8_t *g_u8_output_data;
 uint8_t *g_u8_memory_data;
 
+static bool gpio_ready;
+
 void plc_dio_init(void)
 {
     //TODO:
@@ -40,13 +43,12 @@ void plc_dio_init(void)
     g_u8_output_data = (uint8_t *) PLC_OUTPUT_START_ADDR;
     g_u8_memory_data = (uint8_t *) PLC_MEMORY_START_ADDR;
 
-    gpio_init();
+    gpio_ready = gpio_init() == 0;
 }
 
 bool plc_dio_test_hw(void)
 {
-    //TODO:
-    return true;
+    return gpio_ready;
 }
 
 bool plc_dio_check_and_sort(void)
@@ -57,121 +59,42 @@ bool plc_dio_check_and_sort(void)
 
 void plc_dio_tick(void) {}
 
+static bool dio_address(plc_loc_tbl_t loc, plc_image_address_t *address)
+{
+    uint32_t size = loc->v_type == PLC_LT_I ? PLC_INPUT_MEMORY_SIZE : PLC_OUTPUT_MEMORY_SIZE;
+    if (loc->proto != 0 || !plc_image_address(loc, size, address))
+        return false;
+    uint32_t pins = loc->v_type == PLC_LT_I ? PLC_DI_NUM : PLC_DO_NUM;
+    return address->width || plc_image_order(*address) < pins;
+}
+
 uint32_t plc_dio_get(uint16_t i)
 {
-    uint32_t proto = 0, v_size = 0, a_data = 0;
-
-    /* %M locations are PLC memory: the input image must not be copied over
-     * them, and they carry no GPIO address to read. */
-    if (plc_iom.l_tab[i]->v_type == PLC_LT_M) {
-        return 0;
+    plc_loc_tbl_t loc = plc_curr_app->l_tab[i];
+    plc_image_address_t address;
+    if (!gpio_ready || loc->v_type != PLC_LT_I || !dio_address(loc, &address))
+        return 1;
+    if (!address.width) {
+        int value = gpio_read(plc_image_order(address), 1);
+        if (value != 0 && value != 1)
+            return 1;
+        IEC_BOOL bit = (IEC_BOOL)value;
+        plc_image_write(g_u8_input_data, address, &bit);
     }
-
-    proto = plc_iom.l_tab[i]->proto;              //plc_curr_app->l_tab[i]->proto;
-    v_size = plc_iom.l_tab[i]->v_size;            //plc_curr_app->l_tab[i]->v_size;
-    a_data = (*(plc_iom.l_tab[i]->a_data)) & 0x7; //(*(plc_curr_app->l_tab[i]->a_data))&0x7;
-
-    switch (v_size) {
-    case PLC_LSZ_X: {
-        if (proto >= PLC_INPUT_MEMORY_SIZE) {
-        } else {
-            *(IEC_BOOL *) (plc_curr_app->l_tab[i]->v_buf) = gpio_read(i, 1);
-        }
-        break;
-    }
-    case PLC_LSZ_B: {
-        if (proto >= PLC_INPUT_MEMORY_SIZE) {
-        } else {
-            *(IEC_BYTE *) (plc_curr_app->l_tab[i]->v_buf) = g_u8_input_data[proto];
-        }
-        break;
-    }
-    case PLC_LSZ_W: {
-        if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_WORD))) {
-        } else {
-            *(IEC_WORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_WORD *) (&g_u8_input_data[proto * sizeof(IEC_WORD)]);
-        }
-        break;
-    }
-    case PLC_LSZ_D: {
-        if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_DWORD))) {
-        } else {
-            *(IEC_DWORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_DWORD *) (&g_u8_input_data[proto * sizeof(IEC_DWORD)]);
-        }
-        break;
-    }
-    case PLC_LSZ_L: {
-        if (proto >= (PLC_INPUT_MEMORY_SIZE / sizeof(IEC_LWORD))) {
-        } else {
-            *(IEC_LWORD *) (plc_curr_app->l_tab[i]->v_buf) = *(IEC_LWORD *) (&g_u8_input_data[proto * sizeof(IEC_LWORD)]);
-        }
-        break;
-    }
-    default:
-        break;
-    }
+    plc_image_read(g_u8_input_data, address, loc->v_buf);
     return 0;
 }
 
 uint32_t plc_dio_set(uint16_t i)
 {
-    uint32_t proto = 0, v_size = 0, a_data = 0;
-
-    /* %M is neither an input nor an output of the local I/O */
-    if (plc_curr_app->l_tab[i]->v_type == PLC_LT_M) {
-        return 0;
-    }
-
-    proto = plc_curr_app->l_tab[i]->proto;
-    v_size = plc_curr_app->l_tab[i]->v_size;
-    a_data = (*(plc_curr_app->l_tab[i]->a_data)) & 0x7;
-
-    switch (v_size) {
-    case PLC_LSZ_X: {
-        IEC_BOOL bit = 0;
-
-        if (proto >= PLC_INPUT_MEMORY_SIZE) {
-        } else {
-            bit = (*(IEC_BOOL *) (plc_curr_app->l_tab[i]->v_buf));
-            if (bit)
-                g_u8_output_data[proto] |= bit << a_data;
-            else
-                g_u8_output_data[proto] &= ~(1 << a_data);
-            plc_set_dout(i, bit);
-        }
-        break;
-    }
-    case PLC_LSZ_B: {
-        if (proto >= PLC_INPUT_MEMORY_SIZE) {
-        } else {
-            g_u8_output_data[proto] = *(IEC_BYTE *) (plc_curr_app->l_tab[i]->v_buf);
-        }
-        break;
-    }
-    case PLC_LSZ_W: {
-        if (proto >= PLC_INPUT_MEMORY_SIZE) {
-        } else {
-            g_u8_output_data[proto * sizeof(IEC_WORD)] = *(IEC_WORD *) (plc_curr_app->l_tab[i]->v_buf);
-        }
-        break;
-    }
-    case PLC_LSZ_D: {
-        if (proto >= PLC_INPUT_MEMORY_SIZE) {
-        } else {
-            g_u8_output_data[proto * sizeof(IEC_DWORD)] = *(IEC_DWORD *) (plc_curr_app->l_tab[i]->v_buf);
-        }
-        break;
-    }
-    case PLC_LSZ_L: {
-        if (proto >= PLC_INPUT_MEMORY_SIZE) {
-        } else {
-            g_u8_output_data[proto * sizeof(IEC_LWORD)] = *(IEC_LWORD *) (plc_curr_app->l_tab[i]->v_buf);
-        }
-        break;
-    }
-    default:
-        break;
-    }
+    plc_loc_tbl_t loc = plc_curr_app->l_tab[i];
+    plc_image_address_t address;
+    if (!gpio_ready || loc->v_type != PLC_LT_Q || !dio_address(loc, &address))
+        return 1;
+    if (!address.width && gpio_write(plc_image_order(address),
+                                     !!*(IEC_BOOL *)loc->v_buf, 1) != 0)
+        return 1;
+    plc_image_write(g_u8_output_data, address, loc->v_buf);
     return 0;
 }
 
@@ -194,15 +117,12 @@ uint32_t plc_dio_sched(uint16_t lid, uint32_t tick)
 
 bool plc_dio_check(uint16_t lid)
 {
-    (void) lid;
-    return true;
+    plc_image_address_t address;
+    return dio_address(PLC_APP->l_tab[lid], &address);
 }
 
 uint32_t plc_dio_weigth(uint16_t lid)
 {
-    /* %M has no GPIO address */
-    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
-        return 0;
-    }
-    return PLC_APP->l_tab[lid]->a_data[0];
+    plc_image_address_t address;
+    return dio_address(PLC_APP->l_tab[lid], &address) ? plc_image_order(address) : 0;
 }

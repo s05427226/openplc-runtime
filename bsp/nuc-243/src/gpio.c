@@ -8,6 +8,7 @@
  */
 
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -55,21 +56,16 @@ static int do_num = sizeof(DO_PIN) / sizeof(DO_PIN[0]);
 
 int gpio_export(int pin)
 {
-    char buffer[64];
-    int len;
-    int fd;
-    fd = open("/sys/class/gpio/export", O_WRONLY);
-    if (fd < 0) {
-        fprintf(stderr, "Failed to open export for writing!\n");
-        return(-1);
-    }
-    len = snprintf(buffer, sizeof(buffer), "%d", pin);
-    if (write(fd, buffer, len) < 0) {
-        close(fd);
+    char buffer[32];
+    int len = snprintf(buffer, sizeof buffer, "%d", pin);
+    int fd = open("/sys/class/gpio/export", O_WRONLY);
+    if (fd < 0)
         return -1;
-    }
+    ssize_t n = write(fd, buffer, len);
+    /* An exported pin still needs a successful direction setup below. */
+    int ok = n == len || (n < 0 && errno == EBUSY);
     close(fd);
-    return 0;
+    return ok ? 0 : -1;
 }
 
 int gpio_unexport(int pin)
@@ -106,7 +102,7 @@ int gpio_direction(int pin, int dir)
         fprintf(stderr, "Failed to open gpio direction for writing!\n");
         return -1;
     }
-    if (write(fd, &dir_str[dir == 0 ? 0 : 3], dir == 0 ? 2 : 3) < 0) {
+    if (write(fd, &dir_str[dir == 0 ? 0 : 3], dir == 0 ? 2 : 3) != (dir == 0 ? 2 : 3)) {
         fprintf(stderr, "Failed to set direction!\n");
         close(fd);
         return -1;
@@ -121,15 +117,18 @@ int gpio_write(int pin, int value, int ioflag)
     char values_str[] = "01";
     char path[64];
     int fd;
-    if(ioflag)
+    if (ioflag) {
+        if (pin < 0 || pin >= do_num)
+            return -1;
         pin = DO_PIN[pin];
+    }
     snprintf(path, sizeof(path), "/sys/class/gpio/gpio%d/value", pin);
     fd = open(path, O_WRONLY);
     if (fd < 0) {
         fprintf(stderr, "Failed to open gpio%d value for writing!\n", pin);
         return -1;
     }
-    if (write(fd, &values_str[value == 0 ? 0 : 1], 1) < 0) {
+    if (write(fd, &values_str[value == 0 ? 0 : 1], 1) != 1) {
         fprintf(stderr, "Failed to write value!\n");
         close(fd);
         return -1;
@@ -140,66 +139,44 @@ int gpio_write(int pin, int value, int ioflag)
 
 int gpio_read(int pin, int ioflag)
 {
-    char path[64];
-    char value_str[3];
-    int fd;
-    if(ioflag)
+    char path[64], value;
+    if (ioflag) {
+        if (pin < 0 || pin >= di_num)
+            return -1;
         pin = DI_PIN[pin];
-    snprintf(path, sizeof(path), "/sys/class/gpio/gpio%d/value", pin);
-    fd = open(path, O_RDONLY);
-    if (fd < 0) {
-        fprintf(stderr, "Failed to open gpio value for reading!\n", pin);
-        return -1;
     }
-    if (read(fd, value_str, 3) < 0) {
-        fprintf(stderr, "Failed to read value!\n");
-        close(fd);
+    snprintf(path, sizeof path, "/sys/class/gpio/gpio%d/value", pin);
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
         return -1;
-    }
+    ssize_t n = read(fd, &value, 1);
     close(fd);
-    return (atoi(value_str));
+    if (n != 1 || (value != '0' && value != '1'))
+        return -1;
+    return value - '0';
 }
 
-void gpio_init()
+static int configure_pin(int pin, int direction)
 {
-    int i=0;
-    for(i=0; i<di_num; i++)
-    {
-        gpio_export(DI_PIN[i]);
-        gpio_direction(DI_PIN[i], 0);
+    return gpio_export(pin) == 0 && gpio_direction(pin, direction) == 0 ? 0 : -1;
+}
+
+int gpio_init(void)
+{
+    int status = 0;
+    for (int i = 0; i < di_num; ++i)
+        status |= configure_pin(DI_PIN[i], 0);
+    for (int i = 0; i < do_num; ++i)
+        status |= configure_pin(DO_PIN[i], 1);
+
+    const int leds[] = { GPIO_LED_R, GPIO_LED_F, GPIO_LED_D };
+    for (size_t i = 0; i < sizeof leds / sizeof leds[0]; ++i) {
+        if (configure_pin(leds[i], 1) != 0 || gpio_write(leds[i], 1, 0) != 0)
+            status = -1;
     }
-
-    for(i=0; i<do_num; i++)
-    {
-        gpio_export(DO_PIN[i]);
-        gpio_direction(DO_PIN[i], 1);
-    }
-
-    gpio_export(GPIO_LED_R);
-    gpio_direction(GPIO_LED_R, 1);
-    gpio_write(GPIO_LED_R, 1, 0);
-
-    gpio_export(GPIO_LED_F);
-    gpio_direction(GPIO_LED_F, 1);
-    gpio_write(GPIO_LED_F, 1, 0);
-
-    gpio_export(GPIO_LED_D);
-    gpio_direction(GPIO_LED_D, 1);
-    gpio_write(GPIO_LED_D, 1, 0);
-
-    gpio_export(GPIO_SWT_D1);
-    gpio_direction(GPIO_SWT_D1, 0);
-
-    gpio_export(GPIO_SWT_D2);
-    gpio_direction(GPIO_SWT_D2, 0);
-
-//    gpio_export(GPIO_WDT_E);
-//    gpio_direction(GPIO_WDT_E, 1);
-//    gpio_write(GPIO_WDT_E, 1, 0);
-
-//    gpio_export(GPIO_WDT_F);
-//    gpio_direction(GPIO_WDT_F, 1);
-//    gpio_write(GPIO_WDT_F, 1, 0);
+    status |= configure_pin(GPIO_SWT_D1, 0);
+    status |= configure_pin(GPIO_SWT_D2, 0);
+    return status;
 }
 
 void gpio_deinit()

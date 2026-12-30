@@ -9,7 +9,7 @@
 #include <string.h>
 
 extern unsigned failures;
-extern int reads, writes, input_pin, output_pin, read_value, write_result;
+extern int init_result, reads, writes, input_pin, output_pin, read_value, write_result;
 extern plc_app_abi_t app;
 
 #define EXPECT(expr) do { if (!(expr)) { \

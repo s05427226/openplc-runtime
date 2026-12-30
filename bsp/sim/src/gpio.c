@@ -20,7 +20,7 @@ int gpio_read(int pin, int ioflag)
     return 0;
 }
 
-void gpio_init()   { return; }
+int gpio_init(void) { return 0; }
 void gpio_deinit() { return; }
 
 void light(unsigned int no, unsigned int onlag)

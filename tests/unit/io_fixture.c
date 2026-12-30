@@ -2,7 +2,7 @@
 #include <hw_dio.h>
 
 unsigned failures;
-int reads, writes, input_pin, output_pin, read_value, write_result;
+int init_result, reads, writes, input_pin, output_pin, read_value, write_result;
 plc_app_abi_t app;
 plc_app_abi_t *PLC_APP = &app;
 plc_app_abi_t *plc_curr_app = &app;
@@ -38,7 +38,7 @@ void reset_gpio(void)
     write_result = 0;
 }
 
-void gpio_init(void) {}
+int gpio_init(void) { return init_result; }
 
 int gpio_read(int pin, int io)
 {
@@ -55,11 +55,6 @@ int gpio_write(int pin, int value, int io)
     ++writes;
     output_pin = pin;
     return write_result;
-}
-
-void plc_set_dout(uint32_t pin, bool value)
-{
-    gpio_write(pin, value, 1);
 }
 
 /* Resolve both ends here, without pulling the device backend from the archive. */

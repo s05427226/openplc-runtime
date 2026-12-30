@@ -86,6 +86,15 @@ static void check_validation(void)
     address[0] = UINT32_MAX;
     EXPECT(!map_locations(&loc, 1));
     address[0] = 0;
+    loc.v_size = PLC_LSZ_L + 1;
+    EXPECT(!map_locations(&loc, 1));
+    loc.v_size = PLC_LSZ_B;
+    loc.a_size = 0;
+    EXPECT(!map_locations(&loc, 1));
+    loc.a_size = 1;
+    loc.a_data = NULL;
+    EXPECT(!map_locations(&loc, 1));
+    loc.a_data = address;
     loc.proto = IB_IOM_PROTO;
     EXPECT(!map_locations(&loc, 1));
 }
@@ -102,15 +111,30 @@ static void check_faults(void)
     EXPECT(map_locations(loc, 2));
     read_value = write_result = -1;
     g_u8_output_data[0] = 0;
-    plc_iom_get();
-    plc_iom_set();
+    EXPECT(!plc_iom_get());
+    EXPECT(!plc_iom_set());
     EXPECT(input == 0 && app.w_tab[0] != 0);
     EXPECT(g_u8_output_data[0] == 0 && app.w_tab[1] != 0);
+    reset_gpio();
+    EXPECT(plc_iom_get() && input == 1);
+    EXPECT(plc_iom_set() && g_u8_output_data[0] == 1);
+    read_value = -1;
+    write_result = -1;
+    output = 0;
+    EXPECT(!plc_iom_get() && input == 1);
+    EXPECT(!plc_iom_set() && g_u8_output_data[0] == 1);
+    read_value = 0;
+    EXPECT(plc_iom_get() && input == 0);
 }
 
 int main(void)
 {
+    init_result = -1;
     plc_iom_init();
+    EXPECT(!plc_iom_test_hw());
+    init_result = 0;
+    plc_iom_init();
+    EXPECT(plc_iom_test_hw());
     check_partitions();
     check_images();
     check_validation();

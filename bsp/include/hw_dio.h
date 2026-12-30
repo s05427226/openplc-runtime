@@ -16,7 +16,7 @@
 #define SYS_ERR_LED		2
 #define SYS_DBG_LED		3
 
-extern void gpio_init();
+extern int gpio_init(void);
 extern void gpio_deinit();
 extern int gpio_read(int pin, int ioflag);
 extern int gpio_write(int pin, int value, int ioflag);
