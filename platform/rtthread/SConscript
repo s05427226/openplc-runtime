@@ -31,10 +31,10 @@ cwd = GetCurrentDir()
 
 # The PAL backend for RT-Thread
 src = Glob('platform/rtthread/*.c')
+src += Glob('platform/static/*.c')
 
 # Runtime kernel
 src += Glob('core/src/*.c')
-src += ['core/src/plc_main.c']
 
 # Functional modules (aio is disabled by default, it is not ported to the PAL)
 src += Glob('modules/io/registry/src/*.c')
@@ -61,6 +61,7 @@ group = DefineGroup(
     'plc-rte',
     src,
     depend = ['PKG_USING_PLC_RTE'],
+    CPPDEFINES = ['PLC_PLATFORM_rtthread'],
     CPPPATH = [
         cwd + '/include',
         cwd + '/bsp/include',

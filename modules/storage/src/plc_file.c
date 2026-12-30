@@ -56,6 +56,9 @@ void get_so_file(char *filename)
 
 int plc_file_init(void)
 {
+#if defined(PLC_PLATFORM_rtthread) || defined(PLC_PLATFORM_baremetal)
+    failed = true;
+#endif
     if (!stream && !failed) {
         stream = fopen(STAGED_BIN, "wb");
         staged_bin = stream != NULL;

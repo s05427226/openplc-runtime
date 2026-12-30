@@ -295,31 +295,6 @@ void pal_inet_ntoa(pal_in_addr_t addr, char *out, uint32_t outsz)
     }
 }
 
-/*--------------------------------------------------------------------- dl */
-int pal_dl_open(pal_dl_t *lib, const char *filename)
-{
-    (void)lib;
-    (void)filename;
-    return PAL_FAIL;
-}
-
-void *pal_dl_sym(pal_dl_t *lib, const char *symbol)
-{
-    (void)lib;
-    (void)symbol;
-    return NULL;
-}
-
-void pal_dl_close(pal_dl_t *lib)
-{
-    (void)lib;
-}
-
-const char *pal_dl_error(void)
-{
-    return "static link only";
-}
-
 /*------------------------------------------------------------------- file */
 const char *pal_lib_ext(void)
 {

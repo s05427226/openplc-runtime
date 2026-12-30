@@ -72,3 +72,11 @@ ADD_EXECUTABLE(test_rt unit/test_rt.c
 TARGET_INCLUDE_DIRECTORIES(test_rt PRIVATE unit/rt_stub ${PROJECT_SOURCE_DIR}/platform/include)
 ADD_TEST(NAME rt COMMAND test_rt)
 SET_TESTS_PROPERTIES(rt PROPERTIES TIMEOUT 5)
+
+ADD_EXECUTABLE(test_static_loader unit/test_static_loader.c
+    ${PROJECT_SOURCE_DIR}/core/src/plc_app_loader.c
+    ${PROJECT_SOURCE_DIR}/platform/static/pal_dl_static.c)
+TARGET_COMPILE_DEFINITIONS(test_static_loader PRIVATE PLC_STATIC_APPS=1)
+TARGET_INCLUDE_DIRECTORIES(test_static_loader PRIVATE
+    ${PROJECT_SOURCE_DIR}/core/include ${PROJECT_SOURCE_DIR}/platform/include)
+ADD_TEST(NAME static_loader COMMAND test_static_loader)

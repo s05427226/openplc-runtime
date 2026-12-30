@@ -151,6 +151,11 @@ static bool install(bool download)
     pal_dl_t lib = {0};
     char filename[40], previous[40];
     bool resume = !debug_mode && plc_state == PLC_STATE_STARTED;
+#if defined(PLC_PLATFORM_rtthread) || defined(PLC_PLATFORM_baremetal)
+    /* A downloaded file cannot replace code linked into the firmware. */
+    if (download)
+        goto abort;
+#endif
     if (!plc_app_stop())
         goto abort;
 
