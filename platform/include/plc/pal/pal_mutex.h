@@ -21,9 +21,11 @@ extern "C" {
  *   bare metal  interrupt protected spinlock (single core)
  */
 
-typedef struct
+typedef union
 {
-    uint8_t opaque[64];      /* large enough for every backend          */
+    uintptr_t align;
+    uint64_t align64;
+    uint8_t opaque[64];
 } pal_mutex_t;
 
 int  pal_mutex_init(pal_mutex_t *m);

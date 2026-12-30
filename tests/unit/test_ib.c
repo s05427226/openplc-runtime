@@ -38,12 +38,13 @@ static ib_transport_t io_tp;
 static ib_can_tp_t    cpu_can;
 static ib_can_tp_t    io_can;
 
-static volatile bool io_run = false;
+static pal_mutex_t io_lock;
+static bool io_run;
 
 static uint8_t io_image[64];
 
 /* Set when the slave saw a broadcast, used by test_bus_broadcast(). */
-static volatile bool io_bcast_seen = false;
+static bool io_bcast_seen;
 
 /*---------------------------------------------------------------------------*/
 /* Slave side: answers an IO image request with the input image               */
@@ -57,7 +58,9 @@ static int io_handler(void *ctx, const ib_pkt_t *pkt)
     (void)ctx;
 
     if (pkt->dst == IB_NODE_BCAST) {
+        pal_mutex_lock(&io_lock);
         io_bcast_seen = true;
+        pal_mutex_unlock(&io_lock);
         return 0;
     }
     if (pkt->type != (uint8_t)IB_MSG_IO_IMAGE) {
@@ -80,9 +83,13 @@ static void *io_task(void *arg)
 {
     (void)arg;
 
+    pal_mutex_lock(&io_lock);
     while (io_run) {
+        pal_mutex_unlock(&io_lock);
         (void)ib_bus_poll(&io_bus, 10);
+        pal_mutex_lock(&io_lock);
     }
+    pal_mutex_unlock(&io_lock);
     return NULL;
 }
 
@@ -395,8 +402,6 @@ static void test_bus_broadcast(void)
     ib_pkt_t pkt;
     int      rc;
 
-    io_bcast_seen = false;
-
     memset(&pkt, 0, sizeof(pkt));
     pkt.dst  = IB_NODE_BCAST;
     pkt.type = (uint8_t)IB_MSG_CMD;
@@ -408,8 +413,16 @@ static void test_bus_broadcast(void)
     CHECK(rc == IB_OK);
 
     /* The slave task must see it even though it was not addressed to it. */
-    pal_sleep_ms(100);
-    CHECK(io_bcast_seen);
+    uint64_t start = pal_time_ms();
+    bool seen;
+    do {
+        pal_mutex_lock(&io_lock);
+        seen = io_bcast_seen;
+        pal_mutex_unlock(&io_lock);
+        if (!seen)
+            pal_sleep_ms(1);
+    } while (!seen && pal_time_ms() - start < 500);
+    CHECK(seen);
 }
 
 int main(void)
@@ -442,6 +455,8 @@ int main(void)
     test_msg_helpers();
 
     /* Start the slave task, then exercise the bus. */
+    if (pal_mutex_init(&io_lock) != PAL_OK)
+        return 1;
     io_run = true;
     if (pal_thread_create(&io_thread, io_task, NULL,
                           PAL_THREAD_STACK_DEFAULT, 0) != PAL_OK) {
@@ -454,11 +469,16 @@ int main(void)
     test_bus_broadcast();
     test_bus_send_timeout();
 
+    pal_mutex_lock(&io_lock);
     io_run = false;
-    pal_thread_join(&io_thread);
+    pal_mutex_unlock(&io_lock);
+    CHECK(pal_thread_join(&io_thread) == PAL_OK);
+    pal_mutex_destroy(&io_lock);
 
     ib_bus_close(&cpu_bus);
     ib_bus_close(&io_bus);
+    cpu_can_if->close(cpu_can_if);
+    io_can_if->close(io_can_if);
 
     if (failures != 0) {
         printf("%d check(s) failed\n", failures);

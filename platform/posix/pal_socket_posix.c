@@ -166,21 +166,21 @@ int pal_sock_bind_device(int fd, const char *ifname)
 int pal_sock_set_keepalive(int fd)
 {
     int alive = 1;
-    int idle = 10;
-    int intv = 5;
-    int cnt  = 3;
 
     if (setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &alive, sizeof(alive)) != 0)
     {
         return PAL_FAIL;
     }
 #if defined(TCP_KEEPIDLE)
+    int idle = 10;
     setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
 #endif
 #if defined(TCP_KEEPINTVL)
+    int intv = 5;
     setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intv, sizeof(intv));
 #endif
 #if defined(TCP_KEEPCNT)
+    int cnt = 3;
     setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof(cnt));
 #endif
     return PAL_OK;

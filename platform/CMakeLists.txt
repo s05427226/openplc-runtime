@@ -5,7 +5,8 @@
 # PLC_PLATFORM (see cmake/PlcRtePlatform.cmake):
 #
 #   win32      -> platform/win32
-#   linux      -> platform/posix
+#   linux     -> platform/linux + platform/posix
+#   posix     -> platform/posix (simulation)
 #   rtthread   -> platform/rtthread
 #   baremetal  -> platform/baremetal
 #
@@ -41,6 +42,14 @@ IF(PLC_PLATFORM STREQUAL "win32")
 ELSEIF(PLC_PLATFORM STREQUAL "linux")
     TARGET_COMPILE_DEFINITIONS(plc_pal PUBLIC _DEFAULT_SOURCE _POSIX_C_SOURCE=200809L)
     TARGET_LINK_LIBRARIES(plc_pal PUBLIC pthread dl rt)
+ELSEIF(PLC_PLATFORM STREQUAL "posix")
+    FIND_PACKAGE(Threads REQUIRED)
+    TARGET_LINK_LIBRARIES(plc_pal PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+    IF(APPLE)
+        TARGET_COMPILE_DEFINITIONS(plc_pal PUBLIC _DARWIN_C_SOURCE)
+    ELSE()
+        TARGET_COMPILE_DEFINITIONS(plc_pal PUBLIC _DEFAULT_SOURCE _POSIX_C_SOURCE=200809L)
+    ENDIF()
 ELSEIF(PLC_PLATFORM STREQUAL "baremetal")
     TARGET_INCLUDE_DIRECTORIES(plc_pal PUBLIC ${PLC_RTE_LIBOPENCM3_DIR}/include)
     TARGET_LINK_LIBRARIES(plc_pal PUBLIC opencm3_stm32f2)

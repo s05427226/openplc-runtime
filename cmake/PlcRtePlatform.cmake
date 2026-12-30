@@ -3,7 +3,7 @@
 #
 # Platform / BSP selection and global build settings.
 #
-# PLC_PLATFORM : win32 | linux | rtthread | baremetal   (auto detected)
+# PLC_PLATFORM : win32 | linux | posix | rtthread | baremetal   (auto detected)
 # PLC_BSP      : sim   | nuc-243 | <custom board>       (auto detected)
 #
 # Native (debuggable) build with MinGW GCC on Windows:
@@ -21,7 +21,7 @@
 #----------------------------------------------------------------------------
 # Platform selection
 #----------------------------------------------------------------------------
-SET(PLC_RTE_PLATFORMS win32 linux rtthread baremetal)
+SET(PLC_RTE_PLATFORMS win32 linux posix rtthread baremetal)
 SET(PLC_RTE_BSPS       sim nuc-243)
 
 IF(NOT PLC_PLATFORM)
@@ -31,6 +31,8 @@ IF(NOT PLC_PLATFORM)
         SET(PLC_PLATFORM "rtthread")
     ELSEIF(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         SET(PLC_PLATFORM "baremetal")
+    ELSEIF(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        SET(PLC_PLATFORM "posix")
     ELSE()
         SET(PLC_PLATFORM "linux")
     ENDIF()
@@ -46,7 +48,8 @@ ENDIF()
 # Board (BSP) selection
 #----------------------------------------------------------------------------
 IF(NOT PLC_BSP)
-    IF(PLC_PLATFORM STREQUAL "win32" OR PLC_PLATFORM STREQUAL "rtthread")
+    IF(PLC_PLATFORM STREQUAL "win32" OR PLC_PLATFORM STREQUAL "rtthread" OR
+       PLC_PLATFORM STREQUAL "posix")
         SET(PLC_BSP "sim")
     ELSE()
         SET(PLC_BSP "nuc-243")

@@ -22,12 +22,14 @@
 #define PLC_PAL_HAS_HW_RTC 1
 #endif
 
+#if PLC_PAL_HAS_HW_RTC
 #define PLC_RTC_DEVICE "/dev/rtc0"
 
 static int _rtc_open(void)
 {
     return open(PLC_RTC_DEVICE, O_RDWR);
 }
+#endif
 
 void pal_rtc_init(void)
 {

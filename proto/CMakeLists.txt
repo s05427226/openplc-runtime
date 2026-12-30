@@ -18,3 +18,8 @@ PLC_ADD_LIBRARY(plc_proto
     SOURCES  ${PLC_PROTO_SOURCES}
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}
              ${PROJECT_SOURCE_DIR}/3rdparty/nanopb)
+
+# Mach-O chained fixups require aligned pointers in message descriptors.
+IF(APPLE)
+    TARGET_COMPILE_DEFINITIONS(plc_proto PUBLIC PB_NO_PACKED_STRUCTS=1)
+ENDIF()

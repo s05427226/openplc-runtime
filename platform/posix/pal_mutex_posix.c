@@ -8,56 +8,36 @@
  * task cannot deadlock.
  */
 
-typedef struct
-{
-    pthread_mutex_t mtx;
-    pthread_mutexattr_t attr;
-} pal_mutex_posix_t;
+typedef char pal_mutex_storage_check[
+    sizeof(pthread_mutex_t) <= sizeof(pal_mutex_t) ? 1 : -1];
 
 int pal_mutex_init(pal_mutex_t *m)
 {
-    pal_mutex_posix_t *p = (pal_mutex_posix_t *)m;
+    pthread_mutexattr_t attr;
+    if (!m || pthread_mutexattr_init(&attr) != 0)
+        return PAL_FAIL;
 
-    if (m == NULL) {
-        return PAL_FAIL;
-    }
-    if (pthread_mutexattr_init(&p->attr) != 0) {
-        return PAL_FAIL;
-    }
-    (void)pthread_mutexattr_settype(&p->attr, PTHREAD_MUTEX_RECURSIVE);
-    if (pthread_mutex_init(&p->mtx, &p->attr) != 0) {
-        return PAL_FAIL;
-    }
-    return PAL_OK;
+    int ret = pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    if (ret == 0)
+        ret = pthread_mutex_init((pthread_mutex_t *)m, &attr);
+    pthread_mutexattr_destroy(&attr);
+    return ret == 0 ? PAL_OK : PAL_FAIL;
 }
 
 void pal_mutex_destroy(pal_mutex_t *m)
 {
-    pal_mutex_posix_t *p = (pal_mutex_posix_t *)m;
-
-    if (m == NULL) {
-        return;
-    }
-    (void)pthread_mutex_destroy(&p->mtx);
-    (void)pthread_mutexattr_destroy(&p->attr);
+    if (m)
+        (void)pthread_mutex_destroy((pthread_mutex_t *)m);
 }
 
 void pal_mutex_lock(pal_mutex_t *m)
 {
-    pal_mutex_posix_t *p = (pal_mutex_posix_t *)m;
-
-    if (m == NULL) {
-        return;
-    }
-    (void)pthread_mutex_lock(&p->mtx);
+    if (m)
+        (void)pthread_mutex_lock((pthread_mutex_t *)m);
 }
 
 void pal_mutex_unlock(pal_mutex_t *m)
 {
-    pal_mutex_posix_t *p = (pal_mutex_posix_t *)m;
-
-    if (m == NULL) {
-        return;
-    }
-    (void)pthread_mutex_unlock(&p->mtx);
+    if (m)
+        (void)pthread_mutex_unlock((pthread_mutex_t *)m);
 }

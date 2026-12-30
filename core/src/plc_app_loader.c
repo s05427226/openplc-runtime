@@ -17,7 +17,7 @@ static pal_dl_t plc_app_lib;
 plc_app_abi_t *get_entry(pal_dl_t *candidate, const char *filename)
 {
     typedef plc_app_abi_t *(*entry_fn_t)(void);
-#if defined(PLC_PLATFORM_linux)
+#if defined(PLC_PLATFORM_linux) || defined(PLC_PLATFORM_posix)
     /* dlopen only looks in the download directory with an explicit path. */
     char path[48];
     snprintf(path, sizeof path, "./%s", filename);
