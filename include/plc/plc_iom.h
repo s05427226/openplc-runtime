@@ -99,8 +99,8 @@ bool plc_iom_check_and_sort(void);
 
 void plc_iom_tick(void);
 
-void plc_iom_get(void);
-void plc_iom_set(void);
+bool plc_iom_get(void);
+bool plc_iom_set(void);
 
 void plc_iom_start(void);
 void plc_iom_stop(void);

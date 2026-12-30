@@ -79,6 +79,7 @@ void plc_iom_init(void)
 {
     int32_t i;
 
+    plc_iom.l_tab = NULL;
     plc_iom.m_begin = 0;
     plc_iom.m_end   = 0;
     plc_iom.tflg    = false;
@@ -154,133 +155,92 @@ static const char plc_iom_err_proto[]   = "IO protocol is not supported!";
 
 bool plc_iom_check_and_sort(void)
 {
-    int32_t i, o_end, w;
-    uint8_t j;
+    if (!PLC_APP || (PLC_APP->l_sz && (!PLC_APP->l_tab || !PLC_APP->w_tab)))
+        return false;
 
-    o_end   = PLC_APP->l_sz;
-
-    for (i = 0; i < o_end; i++)
+    uint16_t n = PLC_APP->l_sz;
+    for (uint16_t i = 0; i < n; ++i)
     {
-        if (PLC_LT_M == PLC_APP->l_tab[i]->v_type)
+        plc_loc_tbl_t loc = PLC_APP->l_tab[i];
+        if (!loc || loc->v_type > PLC_LT_Q || loc->v_size > PLC_LSZ_L ||
+            (loc->a_size && !loc->a_data))
+            return false;
+
+        /* Memory belongs to the application, independent of its protocol. */
+        uint8_t driver = 0;
+        if (loc->v_type != PLC_LT_M)
         {
-            /* A %M location is the memory of the PLC, not a point of a bus:
-             * it carries no protocol, what matiec writes in that field is the
-             * number of the location, and no registry entry serves it. Only
-             * the first one, %M1, happened to be read as a protocol id. */
-            j = 0;
-        }
-        else
-        {
-            j = mid_from_pid(PLC_APP->l_tab[i]->proto);
-            //Check protocol
-            if (PLC_IOM_MID_ERROR == j)
+            driver = mid_from_pid(loc->proto);
+            if (driver >= plc_iom_reg_sz)
             {
                 plc_iom_check_print(i);
                 PLC_LOG_ERROR(plc_iom_err_proto);
                 return false;
             }
+            if (!loc->v_buf || !plc_iom_registry[driver].check(i))
+                return false;
         }
-        //Weigth location
-        w = PLC_APP->l_tab[i]->v_type;
-        w <<= 8;
-        w |= j;
-
-        PLC_APP->w_tab[i] = w;
+        PLC_APP->w_tab[i] = ((uint32_t)loc->v_type << 8) | driver;
     }
-    //Sort locations
-    _plc_loc_sort(0, o_end);
 
-    for (i = 0; i < o_end; i++)
+    _plc_loc_sort(0, n);
+    for (uint16_t i = 0; i < n; ++i)
     {
+        plc_loc_tbl_t loc = PLC_APP->l_tab[i];
         plc_iom_check_print(i);
-        if (PLC_LT_M == PLC_APP->l_tab[i]->v_type)
-        {
-            /* Nothing to check and no bus address to weigh in the memory area */
-            PLC_APP->w_tab[i] = 0;
-            continue;
-        }
-        //Weigth locations for protocol specific sort
-        j = mid_from_pid(PLC_APP->l_tab[i]->proto);
-        //Check location, plc_iom_registry[j].check(i) must print all error messages!
-        if (false == plc_iom_registry[j].check(i))
-        {
-            return false;
-        }
-        //Weigth location for protocol specific sort
-        PLC_APP->w_tab[i] = plc_iom_registry[j].weigth(i);
-    }
-    //Set plc_iom.m_begin
-    for (i = 0; i < o_end; i++)
-    {
-        if (PLC_LT_I != PLC_APP->l_tab[i]->v_type)
-        {
-            plc_iom.m_begin = i;
-            break;
-        }
-    }
-    //Set plc_iom.m_end
-    for (i = plc_iom.m_begin; i < o_end; i++)
-    {
-        if (PLC_LT_M != PLC_APP->l_tab[i]->v_type)
-        {
-            plc_iom.m_end = i;
-            break;
-        }
+        PLC_APP->w_tab[i] = loc->v_type == PLC_LT_M ? 0 :
+            plc_iom_registry[mid_from_pid(loc->proto)].weigth(i);
     }
 
-    // Protocol specific sort, each type of locations is sorted separately
-    _plc_type_sort(0,               plc_iom.m_begin);//inputs
-    _plc_type_sort(plc_iom.m_begin, plc_iom.m_end  );//memory
-    _plc_type_sort(plc_iom.m_end,   o_end          );//outputs
-    // Clear weigths
-    for (i = 0; i < o_end; i++)
-    {
+    /* I, M and Q are half-open ranges, including when a range is empty. */
+    uint16_t first_m = 0;
+    while (first_m < n && PLC_APP->l_tab[first_m]->v_type == PLC_LT_I)
+        ++first_m;
+    uint16_t first_q = first_m;
+    while (first_q < n && PLC_APP->l_tab[first_q]->v_type == PLC_LT_M)
+        ++first_q;
+
+    _plc_type_sort(0, first_m);
+    _plc_type_sort(first_m, first_q);
+    _plc_type_sort(first_q, n);
+    for (uint16_t i = 0; i < n; ++i)
         PLC_APP->w_tab[i] = 0;
-    }
-
+    plc_iom.m_begin = first_m;
+    plc_iom.m_end = first_q;
     plc_iom.l_tab = PLC_APP->l_tab;
     return true;
 }
 
-void plc_iom_get(void)
+static bool transfer_locations(uint16_t begin, uint16_t end, uint8_t direction)
 {
-    int32_t i, m_end;
-    uint8_t j;
+    bool ok = true;
+    plc_app_abi_t *app = plc_curr_app;
+    if (!app || begin > end || end > app->l_sz || (end && app->l_tab != plc_iom.l_tab))
+        return false;
 
-    m_end = plc_iom.m_end;
-
-    for (i = 0; i < m_end; i++)
+    for (uint16_t i = begin; i < end; ++i)
     {
-        if (PLC_LT_M == plc_curr_app->l_tab[i]->v_type)
-        {
-            /* The scan is the only writer of %M: reading a bus image over it
-             * would erase what the program stores there. Its location number
-             * is not a protocol either, so no registry entry serves it. */
-            continue;
-        }
-        j = mid_from_pid(plc_curr_app->l_tab[i]->proto);
-        plc_curr_app->w_tab[i] += plc_iom_registry[j].get(i);
+        plc_loc_tbl_t loc = app->l_tab[i];
+        uint8_t driver = mid_from_pid(loc->proto);
+        if (loc->v_type != direction || driver >= plc_iom_reg_sz)
+            return false;
+        uint32_t error = direction == PLC_LT_I ? plc_iom_registry[driver].get(i)
+                                               : plc_iom_registry[driver].set(i);
+        app->w_tab[i] += error;
+        if (error)
+            ok = false;
     }
+    return ok;
 }
 
-void plc_iom_set(void)
+bool plc_iom_get(void)
 {
-    int32_t i, m_begin, o_end;
-    uint8_t j;
+    return transfer_locations(0, plc_iom.m_begin, PLC_LT_I);
+}
 
-    m_begin = plc_iom.m_begin;
-    o_end   = plc_curr_app->l_sz;
-
-    for (i = m_begin; i < o_end; i++)
-    {
-        if (PLC_LT_M == plc_curr_app->l_tab[i]->v_type)
-        {
-            /* %M is not sent to any bus */
-            continue;
-        }
-        j = mid_from_pid(plc_curr_app->l_tab[i]->proto);
-        plc_curr_app->w_tab[i] += plc_iom_registry[j].set(i);
-    }
+bool plc_iom_set(void)
+{
+    return plc_curr_app && transfer_locations(plc_iom.m_end, plc_curr_app->l_sz, PLC_LT_Q);
 }
 
 void plc_iom_start(void)

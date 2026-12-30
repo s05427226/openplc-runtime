@@ -152,9 +152,11 @@ int main()
             plc_iom_poll();
             //App run
 
-            plc_iom_get();
+            if (!plc_iom_get())
+                set_plc_diag_flag(PLC_DIAG_ERR_HW_OTHER, 1);
             plc_curr_app->run();
-            plc_iom_set();
+            if (!plc_iom_set())
+                set_plc_diag_flag(PLC_DIAG_ERR_HW_OTHER, 1);
         }
 
         pal_sleep_ms(3);
