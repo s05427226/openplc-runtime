@@ -45,18 +45,23 @@ BOOL __DEBUG = 0;
 #define PLC_LOC_ADDR(name) PLC_LOC_CONCAT(name, _ADDR)
 #define PLC_LOC_DSC(name)  PLC_LOC_CONCAT(name, _LDSC)
 
-#define __LOCATED_VAR( type, name, lt, lsz, io_proto, ... ) \
+/* iec2c emits a single number for %QW0 and %IX5. Only multi-part
+ * locations carry an explicit protocol prefix, e.g. %QX1.2. */
+#define PLC_ADDR_COUNT(name) (sizeof(PLC_LOC_ADDR(name)) / sizeof(uint32_t))
+#define PLC_FIRST_ADDR(head, ...) head
+#define PLC_HAS_PROTO(name) (PLC_ADDR_COUNT(name) > 1)
+#define __LOCATED_VAR( type, name, lt, lsz, ... ) \
 type PLC_LOC_BUF(name);                                     \
 type * name = &(PLC_LOC_BUF(name));                         \
-const uint32_t PLC_LOC_ADDR(name)[] = {__VA_ARGS__};        \
+const uint32_t PLC_LOC_ADDR(name)[] = {__VA_ARGS__}; \
 const plc_loc_dsc_t PLC_LOC_DSC(name) =                     \
     {                                                       \
      .v_buf  = (void *)&(PLC_LOC_BUF(name)),                \
      .v_type = PLC_LOC_TYPE(lt),                            \
      .v_size = PLC_LOC_SIZE(lsz),                           \
-     .a_size = sizeof(PLC_LOC_ADDR(name))/sizeof(uint32_t), \
-     .a_data = &(PLC_LOC_ADDR(name)[0]),                    \
-     .proto  = io_proto                                     \
+    .a_size = PLC_ADDR_COUNT(name) - PLC_HAS_PROTO(name), \
+    .a_data = PLC_LOC_ADDR(name) + PLC_HAS_PROTO(name), \
+    .proto = PLC_HAS_PROTO(name) ? PLC_FIRST_ADDR(__VA_ARGS__, 0) : 0 \
     };
 
 #include "LOCATED_VARIABLES.h"

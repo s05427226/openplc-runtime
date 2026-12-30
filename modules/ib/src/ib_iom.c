@@ -5,6 +5,7 @@
 #include <plc/plc_abi.h>
 #include <plc/plc_hw.h>
 #include <plc/plc_iom.h>
+#include <plc/plc_image.h>
 #include <plc/pal/pal.h>
 
 #include <string.h>
@@ -33,7 +34,7 @@ static bool            ib_iom_thread_up;
 static ib_iom_stat_t   ib_iom_stats;
 
 /* Local message: the driver must not depend on the IO manager's strings. */
-static const char ib_iom_err_proto[] = "Remote IO location is out of range!";
+static const char ib_iom_err_proto[] = "Remote IO is disabled or the location is invalid";
 
 /*---------------------------------------------------------------------------*/
 /* Image exchange task                                                        */
@@ -187,16 +188,17 @@ bool ib_iom_test_hw(void)
     return ib_iom_stats.link_up;
 }
 
+static bool ib_address(plc_loc_tbl_t loc, plc_image_address_t *address)
+{
+    uint32_t bytes = loc->v_type == PLC_LT_I ? IB_IOM_INPUT_SZ : IB_IOM_OUTPUT_SZ;
+    return IB_IOM_ENABLED && loc->proto == IB_IOM_PROTO &&
+           plc_image_address(loc, bytes, address);
+}
+
 bool ib_iom_check(uint16_t lid)
 {
-    if (IB_IOM_ENABLED == 0) {
-        return true;
-    }
-
-    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
-        return true;
-    }
-    if (PLC_APP->l_tab[lid]->proto >= IB_IOM_INPUT_SZ) {
+    plc_image_address_t address;
+    if (!ib_address(PLC_APP->l_tab[lid], &address)) {
         PLC_LOG_ERROR(ib_iom_err_proto);
         return false;
     }
@@ -226,103 +228,30 @@ void ib_iom_poll(uint32_t tick) { (void)tick; }
 
 uint32_t ib_iom_weigth(uint16_t lid)
 {
-    /* A %M location is PLC memory, not a point of the remote I/O: it has no
-     * bus address to sort on. */
-    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
-        return 0;
-    }
-    return PLC_APP->l_tab[lid]->a_data[0];
+    plc_image_address_t address;
+    return ib_address(PLC_APP->l_tab[lid], &address) ? plc_image_order(address) : 0;
 }
 
 uint32_t ib_iom_get(uint16_t lid)
 {
-    uint32_t proto = PLC_APP->l_tab[lid]->proto;
-
-    /* The input image must not be written over %M: the scan is the only
-     * writer of the memory area, copying the image in would erase the values
-     * the program stores there. */
-    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
-        return 0;
-    }
-
-    if (IB_IOM_ENABLED == 0) {
-        return 0;
-    }
-
-    /* The exchange task rewrites the image under this lock; without it a
-     * multi byte location could tear across the update. */
+    plc_loc_tbl_t loc = plc_curr_app->l_tab[lid];
+    plc_image_address_t address;
+    if (loc->v_type != PLC_LT_I || !ib_address(loc, &address))
+        return 1;
     pal_mutex_lock(&ib_iom_lock);
-    switch (PLC_APP->l_tab[lid]->v_size) {
-    case PLC_LSZ_X:
-        *(IEC_BOOL *)(PLC_APP->l_tab[lid]->v_buf) =
-            (IEC_BOOL)((ib_iom_img_in[proto >> 3] >> (proto & 7u)) & 1u);
-        break;
-    case PLC_LSZ_B:
-        *(IEC_BYTE *)(PLC_APP->l_tab[lid]->v_buf) = ib_iom_img_in[proto];
-        break;
-    case PLC_LSZ_W:
-        *(IEC_WORD *)(PLC_APP->l_tab[lid]->v_buf) =
-            *(IEC_WORD *)&ib_iom_img_in[proto];
-        break;
-    case PLC_LSZ_D:
-        *(IEC_DWORD *)(PLC_APP->l_tab[lid]->v_buf) =
-            *(IEC_DWORD *)&ib_iom_img_in[proto];
-        break;
-    case PLC_LSZ_L:
-        *(IEC_LWORD *)(PLC_APP->l_tab[lid]->v_buf) =
-            *(IEC_LWORD *)&ib_iom_img_in[proto];
-        break;
-    default:
-        break;
-    }
+    plc_image_read(ib_iom_img_in, address, loc->v_buf);
     pal_mutex_unlock(&ib_iom_lock);
     return 0;
 }
 
 uint32_t ib_iom_set(uint16_t lid)
 {
-    uint32_t proto = PLC_APP->l_tab[lid]->proto;
-
-    /* %M is not an output of the remote I/O either */
-    if (PLC_APP->l_tab[lid]->v_type == PLC_LT_M) {
-        return 0;
-    }
-
-    if (IB_IOM_ENABLED == 0) {
-        return 0;
-    }
-
-    /* Same lock as the exchange task's output snapshot: keeps the image the
-     * task copies out consistent with what the scan is writing. */
+    plc_loc_tbl_t loc = plc_curr_app->l_tab[lid];
+    plc_image_address_t address;
+    if (loc->v_type != PLC_LT_Q || !ib_address(loc, &address))
+        return 1;
     pal_mutex_lock(&ib_iom_lock);
-    switch (PLC_APP->l_tab[lid]->v_size) {
-    case PLC_LSZ_X: {
-        IEC_BOOL bit = *(IEC_BOOL *)(PLC_APP->l_tab[lid]->v_buf);
-        if (bit) {
-            ib_iom_img_out[proto >> 3] |= (uint8_t)(1u << (proto & 7u));
-        } else {
-            ib_iom_img_out[proto >> 3] &= (uint8_t)~(1u << (proto & 7u));
-        }
-        break;
-    }
-    case PLC_LSZ_B:
-        ib_iom_img_out[proto] = *(IEC_BYTE *)(PLC_APP->l_tab[lid]->v_buf);
-        break;
-    case PLC_LSZ_W:
-        *(IEC_WORD *)&ib_iom_img_out[proto] =
-            *(IEC_WORD *)(PLC_APP->l_tab[lid]->v_buf);
-        break;
-    case PLC_LSZ_D:
-        *(IEC_DWORD *)&ib_iom_img_out[proto] =
-            *(IEC_DWORD *)(PLC_APP->l_tab[lid]->v_buf);
-        break;
-    case PLC_LSZ_L:
-        *(IEC_LWORD *)&ib_iom_img_out[proto] =
-            *(IEC_LWORD *)(PLC_APP->l_tab[lid]->v_buf);
-        break;
-    default:
-        break;
-    }
+    plc_image_write(ib_iom_img_out, address, loc->v_buf);
     pal_mutex_unlock(&ib_iom_lock);
     return 0;
 }
