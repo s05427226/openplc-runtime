@@ -35,7 +35,7 @@ typedef struct
     uint8_t  last_rx_seq;   /* sequence number of the last valid packet */
 
     uint16_t retries;       /* retransmissions per reliable send        */
-    uint32_t ack_timeout;   /* ms to wait for an ACK / response         */
+    uint32_t ack_timeout;   /* ms for a complete reliable send */
 
     /* Statistics, useful for the diagnostic module. */
     uint32_t tx_ok;
@@ -62,9 +62,10 @@ PUBLIC int ib_bus_set_handler(ib_bus_t *bus, ib_handler_fn fn, void *ctx);
 PUBLIC int ib_bus_post(ib_bus_t *bus, ib_pkt_t *pkt);
 
 /*
- * Reliable send. If pkt->flags has IB_FLAG_ACK_REQ the bus waits for an
- * IB_MSG_ACK carrying our sequence number and retransmits up to bus->retries
- * times. Returns IB_OK, IB_ETIME or a negative error.
+ * Reliable send always requests an ACK. ack_timeout covers all sends and
+ * waits together. Each attempt gets ceil(remaining ms / attempts left).
+ * Zero budget returns IB_ETIME without sending. retx counts actual retries.
+ * Blocking callbacks cannot be preempted. Late results are discarded.
  */
 PUBLIC int ib_bus_send(ib_bus_t *bus, ib_pkt_t *pkt);
 
@@ -77,12 +78,15 @@ PUBLIC int ib_bus_reply(ib_bus_t *bus, const ib_pkt_t *req, ib_pkt_t *rsp);
 
 /*
  * Receive one packet and dispatch it. Incoming packets with IB_FLAG_ACK_REQ
- * are acknowledged automatically before the handler runs. Returns IB_OK
+ * are acknowledged within the remaining poll budget before the handler runs.
+ * A packet already read at the boundary is delivered to the handler. The
+ * handler itself (including any synchronous reply) must cooperate. Returns 1
  * when a packet was handled, 0 on timeout, negative on error.
  */
 PUBLIC int ib_bus_poll(ib_bus_t *bus, uint32_t timeout_ms);
 
 /*
+ * timeout_ms is the total budget including retries, as for ib_bus_send.
  * Reliable request / response. Sends req (ACK_REQ is set automatically) and
  * waits for the first non-ACK packet whose seq matches. The response is
  * copied to resp when resp is not NULL. Returns IB_OK, IB_ETIME or a

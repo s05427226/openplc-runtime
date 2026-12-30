@@ -68,14 +68,6 @@ static int ib_can_sc_open(ib_can_if_t *can, const char *device, uint32_t bitrate
         return IB_EIO;
     }
 
-    /* Receive timeout, so ib_can_tp_recv() can honour its timeout. */
-    if (bitrate != 0u) {                 /* keep the parameter meaningful */
-        struct timeval tv;
-        tv.tv_sec  = 0;
-        tv.tv_usec = 100000;             /* 100 ms, refined by the caller */
-        (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    }
-
     ctx = (ib_can_sc_ctx_t *)pal_malloc(sizeof(*ctx));
     if (ctx == NULL) {
         close(fd);
@@ -107,7 +99,7 @@ static int ib_can_sc_send(ib_can_if_t *can, const ib_can_frame_t *frame)
     f.can_dlc = frame->dlc;
     memcpy(f.data, frame->data, frame->dlc);
 
-    if (write(ctx->fd, &f, sizeof(f)) != (ssize_t)sizeof(f)) {
+    if (send(ctx->fd, &f, sizeof(f), MSG_DONTWAIT) != (ssize_t)sizeof(f)) {
         return IB_EIO;
     }
     return 1;
@@ -124,11 +116,15 @@ static int ib_can_sc_recv(ib_can_if_t *can, ib_can_frame_t *frame, uint32_t time
         return IB_EARG;
     }
 
-    tv.tv_sec  = (time_t)(timeout_ms / 1000u);
-    tv.tv_usec = (suseconds_t)((timeout_ms % 1000u) * 1000u);
-    (void)setsockopt(ctx->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-
-    n = read(ctx->fd, &f, sizeof(f));
+    /* SO_RCVTIMEO = {0,0} disables the kernel timeout. A zero-budget
+     * poll must explicitly request a nonblocking read instead. */
+    if (timeout_ms) {
+        tv.tv_sec = (time_t)(timeout_ms / 1000u);
+        tv.tv_usec = (suseconds_t)((timeout_ms % 1000u) * 1000u);
+        if (setsockopt(ctx->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0)
+            return IB_EIO;
+    }
+    n = recv(ctx->fd, &f, sizeof(f), timeout_ms ? 0 : MSG_DONTWAIT);
     if (n < 0) {
         if ((errno == EAGAIN) || (errno == EWOULDBLOCK)) {
             return 0;                    /* timeout                       */

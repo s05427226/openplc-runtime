@@ -82,13 +82,13 @@ static int ib_can_rt_recv(ib_can_if_t *can, ib_can_frame_t *frame, uint32_t time
     ib_can_rt_ctx_t *ctx = (ib_can_rt_ctx_t *)can->ctx;
     struct rt_can_msg msg;
     rt_size_t        n;
-    uint32_t         waited = 0;
+    uint64_t         start = pal_time_ms();
 
     if ((ctx == NULL) || (ctx->dev == NULL) || (frame == NULL)) {
         return IB_EARG;
     }
 
-    while (waited <= timeout_ms) {
+    for (;;) {
         n = rt_device_read(ctx->dev, 0, &msg, sizeof(msg));
         if (n == sizeof(msg)) {
             memset(frame, 0, sizeof(*frame));
@@ -102,11 +102,10 @@ static int ib_can_rt_recv(ib_can_if_t *can, ib_can_frame_t *frame, uint32_t time
             return 1;
         }
 
-        if (waited >= timeout_ms) {
+        if (timeout_ms != UINT32_MAX && pal_time_ms() - start >= timeout_ms) {
             break;
         }
         rt_thread_mdelay(1);
-        waited++;
     }
 
     return 0;                            /* timeout                       */

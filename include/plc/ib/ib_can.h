@@ -126,6 +126,11 @@ typedef struct
     uint32_t tx_frames;
     uint32_t rx_frames;
     uint32_t rx_dropped;
+
+    /* A device read can finish after its poll window due to scheduling.
+     * Keep that consumed frame for the next poll without extending the wait. */
+    bool pending;
+    ib_can_frame_t pending_frame;
 } ib_can_tp_t;
 
 /*
@@ -142,11 +147,14 @@ int ib_can_tp_init(ib_can_tp_t *tp, ib_can_if_t *can,
 int ib_can_tp_transport(ib_transport_t *tp_out, ib_can_tp_t *tp);
 
 /* Send one buffer, segmented as required. Returns bytes sent or IB_E*. */
+/* Standalone sends share fc_timeout across all flow-control blocks.
+ * Reliable bus calls also apply the remaining attempt deadline. */
 int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len);
 
 /*
  * Reassemble one buffer. Frames belonging to other transfers are consumed
  * and dropped. Returns bytes received, 0 on timeout or a negative IB_E*.
+ * Zero polls one frame. Partial packets survive polling windows.
  */
 int ib_can_tp_recv(ib_can_tp_t *tp, uint8_t *buf, uint16_t cap,
                    uint32_t timeout_ms);

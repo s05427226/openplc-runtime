@@ -42,6 +42,14 @@ struct ib_transport
 
     /* Backend private state. */
     void *ctx;
+
+    /* Optional monotonic pal_time_ms() deadlines for segmented transports.
+     * Zero-initialize this structure when only using send/recv. Legacy
+     * callbacks must return cooperatively. Rebuild backends with this header. */
+    int (*send_until)(ib_transport_t *tp, const uint8_t *buf, uint16_t len,
+                      uint64_t deadline_ms);
+    int (*recv_until)(ib_transport_t *tp, uint8_t *buf, uint16_t cap,
+                      uint64_t deadline_ms);
 };
 
 #ifdef __cplusplus

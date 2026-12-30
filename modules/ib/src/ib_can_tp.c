@@ -1,6 +1,7 @@
 #include <plc/ib/ib_can.h>
 
 #include <string.h>
+#include "ib_deadline.h"
 
 /*
  * ISO 15765-2 style segmentation for PLCIB over CAN.
@@ -63,25 +64,24 @@ static int ib_can_tp_send_fc(ib_can_tp_t *tp)
 }
 
 /* Wait for the receiver's flow control, honouring WAIT. */
-static int ib_can_tp_wait_fc(ib_can_tp_t *tp)
+static int ib_can_tp_wait_fc(ib_can_tp_t *tp, uint64_t end)
 {
     ib_can_frame_t f;
+    uint64_t now = pal_time_ms();
+    if (tp->fc_timeout < ib_remaining_at(end, now))
+        end = now + tp->fc_timeout;
 
-    while (true) {
-        int rc = tp->can->recv(tp->can, &f, tp->fc_timeout);
-
-        if (rc == 0) {
+    for (;;) {
+        uint32_t left = ib_remaining(end);
+        if (!left)
             return IB_ETIME;
-        }
-        if (rc < 0) {
+        int rc = tp->can->recv(tp->can, &f, left);
+        if (!rc || !ib_remaining(end))
+            return IB_ETIME;
+        if (rc < 0)
             return IB_EIO;
-        }
-        if (f.id != tp->rx_id) {
-            continue;                    /* not addressed to us          */
-        }
-        if ((uint8_t)(f.data[0] >> 4) != IB_PCI_FC) {
-            continue;                    /* data frame of another link   */
-        }
+        if (f.id != tp->rx_id || !f.dlc || (f.data[0] >> 4) != IB_PCI_FC)
+            continue;
 
         switch (f.data[0] & 0x0Fu) {
         case IB_FC_CTS:
@@ -115,7 +115,7 @@ int ib_can_tp_init(ib_can_tp_t *tp, ib_can_if_t *can, uint8_t node, uint8_t peer
     return IB_OK;
 }
 
-int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len)
+static int send_until(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len, uint64_t end)
 {
     ib_can_frame_t f;
     uint16_t       pos;
@@ -133,6 +133,8 @@ int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len)
         return IB_EARG;
     }
 
+    if (!ib_remaining(end))
+        return IB_ETIME;
     memset(&f, 0, sizeof(f));
     f.id    = tp->tx_id;
     f.flags = IB_CAN_F_EFF;
@@ -141,7 +143,10 @@ int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len)
         f.dlc     = (uint8_t)(1u + len);
         f.data[0] = (uint8_t)((IB_PCI_SF << 4) | len);
         memcpy(&f.data[1], buf, len);
-        return (ib_can_tp_put(tp, &f) == IB_OK) ? (int)len : IB_EIO;
+        rc = ib_can_tp_put(tp, &f);
+        if (rc != IB_OK)
+            return rc;
+        return ib_remaining(end) ? (int)len : IB_ETIME;
     }
 
     /* First frame: 12 bit length followed by the first 6 bytes. */
@@ -155,7 +160,7 @@ int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len)
         return rc;
     }
 
-    rc = ib_can_tp_wait_fc(tp);
+    rc = ib_can_tp_wait_fc(tp, end);
     if (rc != IB_OK) {
         return rc;
     }
@@ -174,6 +179,8 @@ int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len)
         f.data[0] = (uint8_t)((IB_PCI_CF << 4) | (sn & 0x0Fu));
         memcpy(&f.data[1], &buf[pos], chunk);
 
+        if (!ib_remaining(end))
+            return IB_ETIME;
         rc = ib_can_tp_put(tp, &f);
         if (rc != IB_OK) {
             return rc;
@@ -184,7 +191,7 @@ int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len)
         in_block++;
 
         if ((pos < len) && (tp->fc_bs_rx != 0u) && (in_block >= tp->fc_bs_rx)) {
-            rc = ib_can_tp_wait_fc(tp);
+            rc = ib_can_tp_wait_fc(tp, end);
             if (rc != IB_OK) {
                 return rc;
             }
@@ -192,10 +199,18 @@ int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len)
         }
     }
 
-    return (int)len;
+    return ib_remaining(end) ? (int)len : IB_ETIME;
 }
 
-int ib_can_tp_recv(ib_can_tp_t *tp, uint8_t *buf, uint16_t cap, uint32_t timeout_ms)
+int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len)
+{
+    if (!tp)
+        return IB_EARG;
+    return send_until(tp, buf, len, pal_time_ms() + tp->fc_timeout);
+}
+
+static int recv_until(ib_can_tp_t *tp, uint8_t *buf, uint16_t cap,
+                      const uint64_t *end, uint32_t timeout_ms)
 {
     ib_can_frame_t f;
 
@@ -203,16 +218,47 @@ int ib_can_tp_recv(ib_can_tp_t *tp, uint8_t *buf, uint16_t cap, uint32_t timeout
         return IB_EARG;
     }
 
+    /* Pollers retain a partial packet between calls. Consume the last frame
+     * already returned by the device before checking the next wait. For a
+     * reliable exchange, the enclosing absolute deadline is strict. */
+    bool strict = end != NULL;
+    uint64_t window;
+    if (!strict && timeout_ms && timeout_ms != UINT32_MAX) {
+        window = pal_time_ms() + timeout_ms;
+        end = &window;
+    }
+    bool polled = false;
     while (true) {
-        uint8_t  pci;
+        uint8_t pci;
         uint16_t l;
-        int      rc = tp->can->recv(tp->can, &f, timeout_ms);
-
-        if (rc == 0) {
-            return 0;                    /* timeout                     */
+        if (end) {
+            timeout_ms = ib_remaining(*end);
+            if (!timeout_ms)
+                return 0;
+        } else if (!timeout_ms && polled) {
+            return 0;
         }
-        if (rc < 0) {
-            return IB_EIO;
+        polled = true;
+        int rc;
+        if (tp->pending) {
+            f = tp->pending_frame;
+            tp->pending = false;
+        } else {
+            rc = tp->can->recv(tp->can, &f, timeout_ms);
+            if (!rc)
+                return 0;
+            if (rc < 0)
+                return IB_EIO;
+        }
+        if (end) {
+            uint64_t now = pal_time_ms();
+            if (!ib_remaining_at(*end, now) && (strict || now != *end)) {
+                if (!strict) {
+                    tp->pending_frame = f;
+                    tp->pending = true;
+                }
+                return 0;
+            }
         }
         if (f.id != tp->rx_id) {
             continue;                    /* belongs to another link     */
@@ -315,11 +361,17 @@ int ib_can_tp_recv(ib_can_tp_t *tp, uint8_t *buf, uint16_t cap, uint32_t timeout
     }
 }
 
+int ib_can_tp_recv(ib_can_tp_t *tp, uint8_t *buf, uint16_t cap, uint32_t timeout_ms)
+{
+    return recv_until(tp, buf, cap, NULL, timeout_ms);
+}
+
 void ib_can_tp_reset(ib_can_tp_t *tp)
 {
     if (tp == NULL) {
         return;
     }
+    tp->pending   = false;
     tp->rx_active = false;
     tp->tx_active = false;
     tp->rx_len    = 0;
@@ -342,10 +394,19 @@ static int ib_can_tp_tinit(ib_transport_t *t, uint8_t node)
 
 static int ib_can_tp_tsend(ib_transport_t *t, const uint8_t *buf, uint16_t len)
 {
-    int rc = ib_can_tp_send((ib_can_tp_t *)t->ctx, buf, len);
-    if (rc < 0) {
-    }
-    return rc;
+    return ib_can_tp_send(t->ctx, buf, len);
+}
+
+static int ib_can_tp_tsend_until(ib_transport_t *t, const uint8_t *buf,
+                                 uint16_t len, uint64_t end)
+{
+    return send_until(t->ctx, buf, len, end);
+}
+
+static int ib_can_tp_trecv_until(ib_transport_t *t, uint8_t *buf,
+                                 uint16_t cap, uint64_t end)
+{
+    return recv_until(t->ctx, buf, cap, &end, 0);
 }
 
 static int ib_can_tp_trecv(ib_transport_t *t, uint8_t *buf, uint16_t cap,
@@ -371,6 +432,8 @@ int ib_can_tp_transport(ib_transport_t *t, ib_can_tp_t *tp)
     t->recv  = ib_can_tp_trecv;
     t->close = ib_can_tp_tclose;
     t->ctx   = tp;
+    t->send_until = ib_can_tp_tsend_until;
+    t->recv_until = ib_can_tp_trecv_until;
 
     return IB_OK;
 }

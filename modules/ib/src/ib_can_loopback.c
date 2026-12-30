@@ -102,13 +102,13 @@ static int ib_lb_send(ib_can_if_t *can, const ib_can_frame_t *frame)
 static int ib_lb_recv(ib_can_if_t *can, ib_can_frame_t *frame, uint32_t timeout_ms)
 {
     ib_lb_ctx_t *ctx = (ib_lb_ctx_t *)can->ctx;
-    uint64_t     deadline;
+    uint64_t     start;
 
     if (ctx == NULL) {
         return IB_EARG;
     }
 
-    deadline = pal_time_ms() + timeout_ms;
+    start = pal_time_ms();
 
     while (true) {
         bool got;
@@ -123,7 +123,7 @@ static int ib_lb_recv(ib_can_if_t *can, ib_can_frame_t *frame, uint32_t timeout_
         }
 
         now = pal_time_ms();
-        if (now >= deadline) {
+        if (timeout_ms != UINT32_MAX && now - start >= timeout_ms) {
             return 0;                    /* timeout                       */
         }
 

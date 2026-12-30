@@ -7,10 +7,11 @@
  */
 
 #include <rtthread.h>
+#include <time.h>
 
 uint64_t pal_time_ms(void)
 {
-    return (uint64_t)rt_tick_get() * (1000ULL / RT_TICK_PER_SECOND);
+    return (uint64_t)rt_tick_get() * 1000ULL / RT_TICK_PER_SECOND;
 }
 
 uint64_t pal_time_us(void)
@@ -20,7 +21,7 @@ uint64_t pal_time_us(void)
 #if defined(RT_USING_HIGHRES_TIMER)
     return (uint64_t)rt_hrtim_get() * 1000ULL;
 #else
-    return (uint64_t)rt_tick_get() * (1000ULL / RT_TICK_PER_SECOND) * 1000ULL;
+    return (uint64_t)rt_tick_get() * 1000000ULL / RT_TICK_PER_SECOND;
 #endif
 }
 

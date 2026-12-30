@@ -13,6 +13,11 @@ ADD_EXECUTABLE(test_ib unit/test_ib.c)
 TARGET_LINK_LIBRARIES(test_ib PRIVATE plc_mod_ib)
 ADD_TEST(NAME ib COMMAND test_ib)
 
+ADD_EXECUTABLE(test_ib_deadline unit/test_ib_deadline.c)
+TARGET_LINK_LIBRARIES(test_ib_deadline PRIVATE plc_mod_ib)
+ADD_TEST(NAME ib_deadline COMMAND test_ib_deadline)
+SET_TESTS_PROPERTIES(ib_deadline PROPERTIES TIMEOUT 5)
+
 # The remote I/O driver is compiled in for this build so that the CPU side
 # and the slave side can be exercised against each other.
 ADD_EXECUTABLE(test_ib_iom unit/test_ib_iom.c unit/io_fixture.c
