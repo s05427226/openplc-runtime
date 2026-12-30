@@ -14,6 +14,7 @@
 #include <plc/plc_iom.h>
 #include <plc/plc_hw.h>
 #include <plc_rtc.h>
+#include <plc_runtime.h>
 #include <plc_wait_tmr.h>
 #include <plc/pal/pal.h>
 
@@ -370,7 +371,7 @@ uint32_t PLC_IOM_LOCAL_SET(uint16_t i)
     case PLC_DIAG_Q_DBGM://Enter debug mode
         if (*(IEC_BOOL *)(plc_curr_app->l_tab[i]->v_buf))
         {
-            set_dbg_mode(true);
+            plc_runtime_stop_after_scan(true);
         }
         break;
     case PLC_DIAG_Q_CRIT://Abort
@@ -378,7 +379,7 @@ uint32_t PLC_IOM_LOCAL_SET(uint16_t i)
         {
             PLC_LOG_ERROR(plc_diag_abort_msg);
             set_plc_diag_flag(PLC_DIAG_ERR_APP_CRIT, 1);
-            plc_app_stop();
+            plc_runtime_stop_after_scan(false);
         }
         break;
     case PLC_DIAG_Q_WARN://Warning
@@ -424,14 +425,17 @@ void *led_server(void *params)
 
         pal_sleep_ms(10);
 
-        if(is_plc_diag_flag_on(PLC_DIAG_Q_WARN)
+        plc_runtime_lock();
+        bool error = is_plc_diag_flag_on(PLC_DIAG_Q_WARN)
             || is_plc_diag_flag_on(PLC_DIAG_ERR_APP_INFO)
             || is_plc_diag_flag_on(PLC_DIAG_ERR_APP_CRIT)
             || is_plc_diag_flag_on(PLC_DIAG_Q_CRIT)
             || is_plc_diag_flag_on(PLC_DIAG_ERR_DEADLINE)
             || is_plc_diag_flag_on(PLC_DIAG_ERR_INVALID)
             || is_plc_diag_flag_on(PLC_DIAG_ERR_LOCATION)
-            || is_plc_diag_flag_on(PLC_DIAG_ERR_HW_OTHER))
+            || is_plc_diag_flag_on(PLC_DIAG_ERR_HW_OTHER);
+        plc_runtime_unlock();
+        if (error)
         {
             light(SYS_ERR_LED, 1);
         }

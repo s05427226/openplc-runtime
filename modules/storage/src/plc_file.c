@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <errno.h>
+#include <ctype.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -16,119 +17,126 @@
  * provided by the PAL.
  */
 
-static FILE *g_prj_bin_file = NULL;
-static char last_so_file[40] = {0};
+/* Only the debug connection writes the staging stream. The scan owner takes
+ * it over when the connection waits for the result of DOWNLOAD_STATUS. */
+#define APP_ID_FILE "lasttransferedPLC.md5"
+#define STAGED_ID   APP_ID_FILE ".tmp"
+#define STAGED_BIN  "tmp.bin"
 
-int plc_file_init(void)
+static FILE *stream;
+static bool failed, staged_bin;
+static char staged_id[33], staged_name[40];
+
+static bool valid_id(const char *id)
 {
-    if(g_prj_bin_file)
-        return 0;
+    for (unsigned i = 0; i < 32; ++i)
+        if (!id[i] || !strchr("0123456789abcdefABCDEF", id[i]))
+            return false;
+    return true;
+}
 
-    g_prj_bin_file = fopen("tmp.bin", "wb");
-    if (g_prj_bin_file == NULL)
-    {
-        printf("can't open tmp.bin\n");
-        return -1;
+void get_last_md5(char *id)
+{
+    FILE *f = fopen(APP_ID_FILE, "rb");
+    memset(id, 0, 33);
+    if (f) {
+        if (fread(id, 1, 32, f) != 32 || !valid_id(id))
+            memset(id, 0, 33);
+        fclose(f);
     }
-
-    return 0;
-}
-
-void plc_write_file(uint32_t *buffer, uint32_t len)
-{
-    if (g_prj_bin_file)
-        fwrite(buffer, len, 1, g_prj_bin_file);
-}
-
-void plc_write_addition(uint32_t *buffer)
-{
-    if (g_prj_bin_file)
-        fwrite(buffer, sizeof(uint64_t), 1, g_prj_bin_file);
-}
-
-void plc_read_addition(uint32_t num, uint64_t *data)
-{
-    (void) num;
-    if (g_prj_bin_file) {
-        int result = fseek(g_prj_bin_file, -4L, SEEK_END);
-        if (result != 0)
-            fread(data, sizeof(char), 4, g_prj_bin_file);
-    }
-}
-
-extern void removeEntry();
-
-void plc_file_deinit()
-{
-    if(g_prj_bin_file)
-    {
-        fclose(g_prj_bin_file);
-        g_prj_bin_file = NULL;
-    }
-
-    removeEntry();
-
-    char filename[40];
-    get_last_so_file(filename);
-
-    if(pal_remove(filename) != PAL_OK)
-        printf("Remove %s file failed: %s\n", filename, strerror(errno));
-    else
-        printf("Remove %s file successfully\n", filename);
-
-    get_so_file(filename);
-    if(pal_rename("tmp.bin", filename) != PAL_OK)
-        printf("Rename tmp.bin to %s failed, error msg: %s\n", filename, strerror(errno));
-    else
-        printf("Rename tmp.bin to %s successfully\n", filename);
-}
-
-void save_md5(char *md5)
-{
-    get_so_file(last_so_file);
-
-    FILE *fd = fopen("lasttransferedPLC.md5", "w");
-    if (fd == NULL)
-    {
-        printf("Can't open lasttransferedPLC.md5, error:str\n", strerror(errno));
-        return;
-    }
-
-    fwrite(md5, sizeof(char), 32, fd);
-    fclose(fd);
-}
-
-void get_last_md5(char *md5)
-{
-    FILE *fd = fopen("lasttransferedPLC.md5", "r");
-    if (fd == NULL)
-    {
-        md5[0] = '\0';
-        printf("can't open lasttransferedPLC.md5\n");
-        return;
-    }
-
-    fread(md5, sizeof(char), 32, fd);
-    md5[32] = '\0';
-    fclose(fd);
 }
 
 void get_so_file(char *filename)
 {
     get_last_md5(filename);
-    if(strlen(filename) == 0)
-        strcat(filename, "userapp");
+    if (!filename[0])
+        strcpy(filename, "userapp");
     strcat(filename, pal_lib_ext());
 }
 
-void get_last_so_file(char *filename)
+int plc_file_init(void)
 {
-    strcpy(filename, last_so_file);
-    if(strlen(filename) == 0)
-    {
-        strcpy(filename, "userapp");
-        strcat(filename, pal_lib_ext());
+    if (!stream && !failed) {
+        stream = fopen(STAGED_BIN, "wb");
+        staged_bin = stream != NULL;
+        failed = !stream;
     }
+    return failed ? -1 : 0;
+}
+
+bool plc_write_file(const void *buffer, uint32_t len)
+{
+    if (!stream || failed || fwrite(buffer, 1, len, stream) != len)
+        failed = true;
+    return !failed;
+}
+
+bool plc_write_addition(const void *buffer)
+{
+    return plc_write_file(buffer, sizeof(uint64_t));
+}
+
+void plc_file_set_id(const char id[32])
+{
+    if (!valid_id(id))
+        failed = true;
+    else
+        memcpy(staged_id, id, 32);
+}
+
+bool plc_file_stage(char filename[40])
+{
+    if (!stream)
+        return false;
+    int rc = fclose(stream);
+    stream = NULL;
+    if (rc || failed || !staged_id[0])
+        return false;
+
+    /* Do not replace a loaded library, including on case-insensitive hosts. */
+    char active[33];
+    get_last_md5(active);
+    unsigned i = 0;
+    while (i < 32 && tolower((unsigned char)active[i]) ==
+                     tolower((unsigned char)staged_id[i]))
+        ++i;
+    if (i == 32)
+        return false;
+    snprintf(filename, 40, "%s%s", staged_id, pal_lib_ext());
+    if (pal_rename(STAGED_BIN, filename) != PAL_OK)
+        return false;
+    staged_bin = false;
+    strcpy(staged_name, filename);
+    return true;
+}
+
+bool plc_file_commit(void)
+{
+    if (!staged_name[0])
+        return false;
+    FILE *f = fopen(STAGED_ID, "wb");
+    if (!f)
+        return false;
+    bool written = fwrite(staged_id, 1, 32, f) == 32;
+    if (fclose(f) || !written || pal_rename(STAGED_ID, APP_ID_FILE) != PAL_OK)
+        return false;
+    staged_name[0] = staged_id[0] = 0;
+    return true;
+}
+
+void plc_file_abort(void)
+{
+    if (stream)
+        fclose(stream);
+    stream = NULL;
+    if (staged_name[0]) {
+        pal_remove(staged_name);
+        pal_remove(STAGED_ID);
+    }
+    if (staged_bin)
+        pal_remove(STAGED_BIN);
+    staged_name[0] = staged_id[0] = 0;
+    failed = staged_bin = false;
 }
 
 static FILE *g_binFile = NULL;

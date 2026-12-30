@@ -2,6 +2,8 @@
 
 #include <io.h>
 #include <direct.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 const char *pal_lib_ext(void)
 {
@@ -37,5 +39,5 @@ int pal_remove(const char *path)
 
 int pal_rename(const char *from, const char *to)
 {
-    return (rename(from, to) == 0) ? PAL_OK : PAL_FAIL;
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) ? PAL_OK : PAL_FAIL;
 }

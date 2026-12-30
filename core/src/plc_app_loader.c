@@ -1,7 +1,7 @@
 #include <plc/pal/pal.h>
 
-#include <plc/plc_diag.h>
-#include <plc_file.h>
+#include <plc_runtime.h>
+#include <stdio.h>
 
 /*
  * PLC application loader.
@@ -14,38 +14,28 @@
 
 static pal_dl_t plc_app_lib;
 
-void *get_entry()
+plc_app_abi_t *get_entry(pal_dl_t *candidate, const char *filename)
 {
-    char filename[40];
-    void *(*entry_fn)(void);
-
-    get_so_file(filename);
-
-    if (pal_dl_open(&plc_app_lib, filename) != PAL_OK)
-    {
-        fprintf(stderr, "%s\n", pal_dl_error());
-        set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 1);
+    typedef plc_app_abi_t *(*entry_fn_t)(void);
+#if defined(PLC_PLATFORM_linux)
+    /* dlopen only looks in the download directory with an explicit path. */
+    char path[48];
+    snprintf(path, sizeof path, "./%s", filename);
+    filename = path;
+#endif
+    if (pal_dl_open(candidate, filename) != PAL_OK)
         return NULL;
-    }
-
-    entry_fn = (void *(*)(void))pal_dl_sym(&plc_app_lib, "__entry");
-    if (entry_fn == NULL)
-    {
-        set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 1);
-        return NULL;
-    }
-
-    set_plc_diag_flag(PLC_DIAG_ERR_INVALID, 0);
-
-    return entry_fn();
+    entry_fn_t entry = (entry_fn_t)pal_dl_sym(candidate, "__entry");
+    return entry ? entry() : NULL;
 }
 
-void removeEntry()
+void plc_app_activate(pal_dl_t *candidate)
 {
-    if (plc_app_lib.handle == NULL)
-        return;
-
-    pal_dl_close(&plc_app_lib);
+    pal_dl_t old = plc_app_lib;
+    plc_app_lib = *candidate;
+    candidate->handle = NULL;
+    if (old.handle)
+        pal_dl_close(&old);
 }
 
 /*

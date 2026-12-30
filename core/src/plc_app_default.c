@@ -281,167 +281,79 @@ const plc_app_abi_t plc_app_default =
     .dbg_var_ptr   = DefaultVarPtr
 };
 
-static bool plc_check_code(uint32_t * addr)
+/* Host libraries have no linker sections here. Embedded images may supply
+ * section ranges, in which case both endpoints must be present and ordered. */
+static bool valid_initializers(app_fp_t *begin, app_fp_t *end)
 {
+    if (!begin || !end)
+        return begin == end;
+    if ((uintptr_t)begin > (uintptr_t)end)
+        return false;
+    for (; begin != end; ++begin)
+        if (!*begin || (uintptr_t)*begin == UINT32_MAX)
+            return false;
     return true;
 }
 
-#define PLC_CHECK_CODE(addr) \
-    do{ \
-        if (!plc_check_code((uint32_t *)addr)) \
-        { \
-            return false; \
-        } \
-    }while (0)
-
-bool plc_app_is_valid(void)
+bool plc_app_is_valid(const plc_app_abi_t *app)
 {
-    uint8_t i;
-    bool is_correct = true;
-    //Check stack
-
-    //Check that header was written
-    if (PLC_APP->log_cnt_reset == (void (*)(void))0xffffffff)
-    {
+    if (!app || app == &plc_app_default)
         return false;
-    }
-
-    //Check that app was written
-    /*for (i=0; i<32; i++)
-    {
-        uint8_t tmp;
-        tmp = PLC_APP->check_id[i];
-
-        if (PLC_APP->id[i] != tmp)
-        {
+    if (app->data_start || app->data_end || app->bss_end) {
+        if (!app->data_start || !app->data_end || !app->bss_end ||
+            (uintptr_t)app->data_start > (uintptr_t)app->data_end ||
+            (uintptr_t)app->data_end > (uintptr_t)app->bss_end ||
+            (app->data_start != app->data_end && !app->data_loadaddr))
             return false;
-        }
-        //Did we finish app write?
-        if (tmp != 0xff)
-        {
-            is_correct = true;
-        }
-    }*/
+    }
+    if (!valid_initializers(app->pa_start, app->pa_end) ||
+        !valid_initializers(app->ia_start, app->ia_end) ||
+        !valid_initializers(app->fia_start, app->fia_end))
+        return false;
 
-    //Check data section
-    if (PLC_APP->data_end > PLC_APP->bss_end)
-    {
-        return false;
-    }
-    if (PLC_APP->data_start > PLC_APP->data_end)
-    {
-        return false;
-    }
-    //Check pa section
-    PLC_CHECK_CODE(PLC_APP->pa_start);
-    PLC_CHECK_CODE(PLC_APP->pa_end);
-    if (PLC_APP->pa_end < PLC_APP->pa_start)
-    {
-        return false;
-    }
-    //Check ia section
-    PLC_CHECK_CODE(PLC_APP->ia_start);
-    PLC_CHECK_CODE(PLC_APP->ia_end);
-    if (PLC_APP->ia_end < PLC_APP->ia_start)
-    {
-        return false;
-    }
-    //Check fia section
-    PLC_CHECK_CODE(PLC_APP->fia_start);
-    PLC_CHECK_CODE(PLC_APP->fia_end);
-    if (PLC_APP->fia_end < PLC_APP->fia_start)
-    {
-        return false;
-    }
-    //HW ID
-//    if (PLC_APP->hw_id != PLC_HW_ID)
-//    {
-//        return false;
-//    }
-//    //Check RTE version compatibility
-//    if (PLC_APP->rte_ver_major != PLC_RTE_VER_MAJOR)
-//    {
-//        return false;
-//    }
-//    if (PLC_APP->rte_ver_minor > PLC_RTE_VER_MINOR)
-//    {
-//        return false;
-//    }
-//    if (PLC_APP->rte_ver_patch > PLC_RTE_VER_PATCH)
-//    {
-//        return false;
-//    }
-    //Check PLC application ABI
-//    PLC_CHECK_CODE(PLC_APP->start);
-    PLC_CHECK_CODE(PLC_APP->stop);
-    PLC_CHECK_CODE(PLC_APP->run);
-
-    PLC_CHECK_CODE(PLC_APP->dbg_resume);
-    PLC_CHECK_CODE(PLC_APP->dbg_suspend);
-
-    PLC_CHECK_CODE(PLC_APP->dbg_data_get);
-    PLC_CHECK_CODE(PLC_APP->dbg_data_free);
-
-    PLC_CHECK_CODE(PLC_APP->dbg_vars_reset);
-    PLC_CHECK_CODE(PLC_APP->dbg_var_register);
-
-    PLC_CHECK_CODE(PLC_APP->log_cnt_get);
-    PLC_CHECK_CODE(PLC_APP->log_msg_get);
-    PLC_CHECK_CODE(PLC_APP->log_cnt_reset);
-
-    //Check plc IO manager interface
-    /*if (PLC_APP->l_tab < (plc_loc_tbl_t *)PLC_APP->data_start)
-    {
-        return false;
-    }
-    if (PLC_APP->l_tab > (plc_loc_tbl_t *)PLC_APP->bss_end)
-    {
-        return false;
-    }
-
-    if (PLC_APP->w_tab < PLC_APP->data_start)
-    {
-        return false;
-    }
-    if (PLC_APP->w_tab > PLC_APP->bss_end)
-    {
-        return false;
-    }*/
-    ///TODO: Add with CRC check
-    return is_correct;
+    /* dbg_var_ptr is optional and resolved separately for older libraries. */
+#define PRESENT(fn) (app->fn && (uintptr_t)app->fn != UINT32_MAX && \
+                     (uintptr_t)app->fn != UINTPTR_MAX)
+    return PRESENT(start) && PRESENT(stop) && PRESENT(run) &&
+           PRESENT(dbg_resume) && PRESENT(dbg_suspend) &&
+           PRESENT(dbg_data_get) && PRESENT(dbg_data_free) &&
+           PRESENT(dbg_vars_reset) && PRESENT(dbg_var_register) &&
+           PRESENT(log_cnt_get) && PRESENT(log_msg_get) &&
+           PRESENT(log_cnt_reset) && PRESENT(log_msg_post);
+#undef PRESENT
 }
 
-void plc_app_cstratup(void)
+void plc_app_cstartup(const plc_app_abi_t *app)
 {
     volatile uint32_t *src, *dst, *end;
     app_fp_t *func, *func_end;
     //Init .data
-    dst = PLC_APP->data_start;
-    end = PLC_APP->data_end;
-    src = PLC_APP->data_loadaddr;
-    while (dst < end)
+    dst = app->data_start;
+    end = app->data_end;
+    src = app->data_loadaddr;
+    while (dst != end)
     {
         *dst++ = *src++;
     }
     //Init .bss
-    end = PLC_APP->bss_end;
-    while (dst < end)
+    end = app->bss_end;
+    while (dst != end)
     {
         *dst++ = 0;
     }
     // Constructors
     // .preinit_array
-    func = PLC_APP->pa_start;
-    func_end = PLC_APP->pa_end;
-    while (func < func_end)
+    func = app->pa_start;
+    func_end = app->pa_end;
+    while (func != func_end)
     {
         (*func)();
         func++;
     }
     // .init_array
-    func = PLC_APP->ia_start;
-    func_end = PLC_APP->ia_end;
-    while (func < func_end)
+    func = app->ia_start;
+    func_end = app->ia_end;
+    while (func != func_end)
     {
         (*func)();
         func++;

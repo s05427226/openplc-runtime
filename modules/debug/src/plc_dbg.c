@@ -19,12 +19,10 @@
 
 #define DBG_PORT     6666
 
-extern const plc_app_abi_t plc_app_default;
-extern plc_app_abi_t *PLC_APP;
-static bool plc_dbg_mode = false;
-
-extern bool plc_app_is_valid(void);
-extern void plc_app_cstratup(void);
+#include <plc_app_default.h>
+#include <plc_runtime.h>
+#include <limits.h>
+#include <string.h>
 
 //====================================================================================
 static plc_dbg_proto_t plc_dbg_ctrl = {.state = GET_CMD};
@@ -34,7 +32,7 @@ static plc_programmer_t plc_programmer = {.block = 0, .pgbuf = {0, }};
 static uint64_t g_ui_check_sum = 0;
 static uint64_t g_ui_block_num = 0;
 static uint32_t g_ui_download_status = DONWLOAD_NONE;
-static char g_md5[32] = {0, };
+static char g_md5[33] = {0, };
 
 static uint32_t g_ui_download_file_block = 0;
 static plc_tx_fileinfo_t g_download_file_info = {.filelen = 0, .filename = {0, }};
@@ -44,22 +42,47 @@ static int g_client = -1;
 
 /*---------------------------------------------------------------------------*/
 /* This function is used to write data to socket. */
-int dbg_srv_write(unsigned char *d, unsigned short n)
+/* No application-owned buffer may span a blocking socket operation. */
+static uint8_t *debug_copy;
+
+static int dbg_srv_write(unsigned char *d, unsigned short n)
 {
-    /* g_client is only touched by the single dbg_server thread. Never disable
-     * interrupts around a blocking socket call: on bare-metal / RT-Thread that
-     * would stall the PLC scan and timer tick for up to the socket timeout. */
-    if (g_client > 0)
-        return TcpSend(g_client, d, n, 0);
-    return 0; /*Return number of bytes written.*/
+    plc_runtime_unlock();
+    int rc = TcpSend(g_client, d, n, 0);
+    plc_runtime_lock();
+    return rc;
 }
 
-/* This function is used to read data from socket. */
-int dbg_srv_read(unsigned char *d, unsigned short n)
+static int dbg_srv_read(unsigned char *d, unsigned short n)
 {
-    if (g_client > 0)
-        return TcpRecv(g_client, d, n, 0);
-    return 0; /*Return number of bytes red.*/
+    plc_runtime_unlock();
+    int rc = TcpRecv(g_client, d, n, 0);
+    plc_runtime_lock();
+    if (rc > 0)
+        PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+    return rc;
+}
+
+static void release_copy(void)
+{
+    free(debug_copy);
+    debug_copy = NULL;
+}
+
+static void copy_debug_data(void)
+{
+    void *data = NULL;
+    unsigned long size = 0;
+    plc_dbg_ctrl.data_len = 0;
+    if (plc_curr_app->dbg_data_get(&plc_dbg_ctrl.tr.get_val.tick, &size, &data))
+        return;
+    if (size <= INT_MAX - 4 && (!size || (data && (debug_copy = malloc(size))))) {
+        if (size)
+            memcpy(debug_copy, data, size);
+        plc_dbg_ctrl.data = debug_copy;
+        plc_dbg_ctrl.data_len = (int)size + 4;
+    }
+    plc_curr_app->dbg_data_free();
 }
 
 void dbg_init(void)
@@ -89,7 +112,7 @@ void dbg_init(void)
 
     plc_dbg_ctrl.state = GET_CMD;
     plc_dbg_ctrl.timer = 0;
-    plc_dbg_ctrl.data_hook = (void (*)(void)) 0;
+    release_copy();
 
     {
         static pal_thread_t dbg_thread;
@@ -117,7 +140,6 @@ void dbg_init(void)
  * debugger client deploying an old dll, then VAR_READ jumped to 0xffffffff).
  * The statically linked default app always matches the runtime layout, so its
  * ABI field is used directly. */
-extern void *get_app_sym(const char *name);
 
 static const void *dbg_var_ptr(uint32_t idx, uint8_t *sz)
 {
@@ -168,7 +190,7 @@ static void plc_dbg_bp_apply(bool is_set)
     }
 }
 
-void dbg_handler(void)
+static void dbg_handler(void)
 {
     while (1) {
         // pal_sleep_ms(3);  /* the server blocks in recv, no polling needed */
@@ -177,7 +199,7 @@ void dbg_handler(void)
         if (PLC_DBG_TIMER_THR < PLC_TIMER(plc_dbg_ctrl.timer)) {
             plc_dbg_ctrl.state = GET_CMD;
             PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
-            plc_dbg_ctrl.data_hook = (void (*)(void)) 0;
+            release_copy();
         }
 
         //Debug FSM
@@ -190,12 +212,9 @@ void dbg_handler(void)
                 //Handle command stage 1 (Immediate actions)
                 switch (plc_dbg_ctrl.cmd) {
                 case DBG_CMD_START:
-                    if(!is_in_dbg_mode())
-                        plc_app_start();
-                    break;
-
                 case DBG_CMD_STOP:
-                    plc_app_stop();
+                    plc_runtime_request(plc_dbg_ctrl.cmd);
+                    PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
                     break;
                 }
 
@@ -240,8 +259,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len = sizeof(plc_programmer_t);
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_programmer;
 
-                if(plc_programmer.block == 0)
-                    plc_file_init();
+                plc_file_init();
                 break;
 
             case DBG_CMD_DOWNLOAD_BLOCKNUM:
@@ -257,32 +275,16 @@ void dbg_handler(void)
                 break;
             case DBG_CMD_DOWNLOAD_MD5:
                 plc_dbg_ctrl.state = SET_DOWNLOAD_MD5;
-                plc_dbg_ctrl.tmp_len = sizeof(g_md5);
+                plc_dbg_ctrl.tmp_len = 32;
                 plc_dbg_ctrl.tmp = (uint8_t *)g_md5;
                 break;
 
             case DBG_CMD_DOWNLOAD_STATUS:
                 plc_dbg_ctrl.state = PUT_LC_LEN;
-
-                plc_file_deinit();
-                PLC_APP = (plc_app_abi_t *) get_entry();
-                if (PLC_APP && plc_app_is_valid()) {
-                    g_ui_download_status = DOWNLOAD_COMPLETE;
-                    plc_curr_app = PLC_APP;
-                    plc_programmer.block = 0;
-                    plc_app_cstratup();
-                    if (plc_iom_check_and_sort()) {
-                        set_dbg_mode(true);
-                        // plc_app_start();
-                    } else {
-                        //while(1);
-                        plc_curr_app = (plc_app_abi_t *) &plc_app_default;
-                    }
-                } else {
-                    plc_curr_app = (plc_app_abi_t *) &plc_app_default;
-                    g_ui_download_status = DOWNLOAD_ERROR;
-                }
-
+                g_ui_download_status = plc_runtime_request(DBG_CMD_DOWNLOAD_STATUS)
+                    ? DOWNLOAD_COMPLETE : DOWNLOAD_ERROR;
+                PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
+                plc_programmer.block = 0;
                 plc_dbg_ctrl.tmp_len = 4;
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
                 //Than Transfer 32 bytes of data
@@ -308,7 +310,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp = (uint8_t *) &plc_programmer;
 
                 if(plc_programmer.block == 0)
-                    plc_tx_file_init(g_download_file_info.filename);
+                    plc_tx_file_init((char *)g_download_file_info.filename);
                 break;
 
             case DBG_CMD_DOWNLOAD_FILE_STATUS:
@@ -327,14 +329,13 @@ void dbg_handler(void)
 
             case DBG_CMD_RESET:
                 //Enter dbg mode if not there
-                set_dbg_mode(true);
+                plc_runtime_request(DBG_CMD_STOP);
                 plc_backup_invalidate();
                 plc_boot_mode_enter();
                 break;
 
             case DBG_CMD_GET_V:
                 plc_dbg_ctrl.state = GET_DEBUG_DATA;
-                plc_dbg_ctrl.data_hook = plc_curr_app->dbg_data_free; //Free buffer when transfer ends.
                 break;
 
             case DBG_CMD_SET_V:
@@ -417,26 +418,17 @@ void dbg_handler(void)
             }
 
             case DBG_CMD_DBG_RESUME:
-                plc_dbg_ctx_get()->cmd = PLC_DBG_CMD_RUN;
+                plc_dbg_ctrl_resume();
                 plc_dbg_ctrl.state = GET_CMD;
                 break;
-
             case DBG_CMD_DBG_STEP:
-            {
-                plc_dbg_ctx_t *ctx = plc_dbg_ctx_get();
-                if (PLC_DBG_ST_SUSPENDED == ctx->state)
-                    ctx->cmd = PLC_DBG_CMD_STEP; /* waiter picks it up */
-                else
-                    ctx->step_pending = 1;       /* running: break at next hook */
+                plc_dbg_ctrl_step();
                 plc_dbg_ctrl.state = GET_CMD;
                 break;
-            }
-
             case DBG_CMD_DBG_SUSPEND:
-                plc_dbg_ctx_get()->suspend_arm = 1;
+                plc_dbg_ctrl_suspend();
                 plc_dbg_ctrl.state = GET_CMD;
                 break;
-
             case DBG_CMD_BP_SET:
                 plc_dbg_ctrl.state = GET_DBG_BP_HDR;
                 plc_dbg_ctrl.tmp_len = 6;
@@ -629,7 +621,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                plc_write_file((uint32_t *) &plc_programmer.pgbuf, sizeof(plc_programmer.pgbuf));
+                plc_write_file(plc_programmer.pgbuf, sizeof(plc_programmer.pgbuf));
 
                 plc_dbg_ctrl.state = GET_CMD;
             }
@@ -648,7 +640,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                plc_write_addition((uint32_t *) &g_ui_block_num);
+                plc_write_addition(&g_ui_block_num);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
@@ -666,7 +658,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                plc_write_addition((uint32_t *) &g_ui_check_sum);
+                plc_write_addition(&g_ui_check_sum);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
@@ -684,7 +676,7 @@ void dbg_handler(void)
                 plc_dbg_ctrl.tmp_len -= read_res;
             } else {
                 //Flash the data here
-                save_md5(g_md5);
+                plc_file_set_id(g_md5);
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
@@ -742,15 +734,7 @@ void dbg_handler(void)
 
         case GET_DEBUG_DATA:
             PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
-
-            if (!plc_curr_app->dbg_data_get(&plc_dbg_ctrl.tr.get_val.tick,
-                                            (long unsigned int *) &plc_dbg_ctrl.data_len,
-                                            (void **) &plc_dbg_ctrl.data)) {
-                //Transfer data
-                plc_dbg_ctrl.data_len += 4; //Must transfer tick
-            } else {
-                plc_dbg_ctrl.data_len = 0; //No data available
-            }
+            copy_debug_data();
             plc_dbg_ctrl.state = PUT_DEBUG_LEN;
 
             plc_dbg_ctrl.tmp_len = 4;
@@ -1026,22 +1010,33 @@ void dbg_handler(void)
             PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
 
             if (0 < plc_dbg_ctrl.data_len) {
-                int write_res = dbg_srv_write(plc_dbg_ctrl.data, plc_dbg_ctrl.data_len);
+                int write_res = dbg_srv_write(plc_dbg_ctrl.data,
+                    plc_dbg_ctrl.data_len > USHRT_MAX ? USHRT_MAX : plc_dbg_ctrl.data_len);
                 if (write_res <= 0)
                     return;
                 plc_dbg_ctrl.data += write_res;
                 plc_dbg_ctrl.data_len -= write_res;
             } else {
                 //When all data transfered get next command
-                if (plc_dbg_ctrl.data_hook) {
-                    plc_dbg_ctrl.data_hook();
-                    plc_dbg_ctrl.data_hook = (void (*)(void)) 0;
-                }
+                release_copy();
                 plc_dbg_ctrl.state = GET_CMD;
             }
             break;
         }
     }
+}
+
+void dbg_session(int client)
+{
+    g_client = client;
+    plc_runtime_lock();
+    plc_dbg_ctrl.state = GET_CMD;
+    dbg_handler();
+    release_copy();
+    plc_file_abort();
+    plc_programmer.block = 0;
+    plc_runtime_unlock();
+    g_client = -1;
 }
 
 void *dbg_server(void *params)
@@ -1053,54 +1048,15 @@ void *dbg_server(void *params)
     pal_thread_set_name("dbg");
 
     while (1) {
-        g_client = pal_sock_accept(g_fd, &client_addr);
-        pal_sock_set_nodelay(g_client);
-
-        dbg_handler();
-
-        pal_sock_close(g_client);
+        int client = pal_sock_accept(g_fd, &client_addr);
+        if (client < 0)
+            continue;
+        pal_sock_set_nodelay(client);
+        dbg_session(client);
+        pal_sock_close(client);
     }
 
     return NULL;
-}
-
-void plc_app_start()
-{
-    if(plc_state == PLC_STATE_STARTED)
-        return;
-
-    /* Hand the shared debug context to the application. Apps built without
-     * debug support simply ignore argv (startPLC(0, NULL) behaviour). */
-    char dbg_arg[16 + 2 * sizeof(void *)];
-    char *app_argv[2];
-    snprintf(dbg_arg, sizeof(dbg_arg), "--dbg-ctx=0x%08lx",
-             (unsigned long)(uintptr_t) plc_dbg_ctx_get());
-    app_argv[0] = (char *)"plc_app";
-    app_argv[1] = dbg_arg;
-
-    plc_curr_app->start(2, app_argv);
-    plc_iom_start();
-    plc_state = PLC_STATE_STARTED;
-}
-
-void plc_app_stop()
-{
-    if(plc_state == PLC_STATE_STOPED)
-        return;
-
-    plc_state = PLC_STATE_STOPED;
-    plc_iom_stop();
-    plc_curr_app->stop();
-}
-
-bool is_in_dbg_mode()
-{
-    return plc_dbg_mode;
-}
-
-void set_dbg_mode(bool dbg)
-{
-    plc_dbg_mode = dbg;
 }
 
 void load_config()

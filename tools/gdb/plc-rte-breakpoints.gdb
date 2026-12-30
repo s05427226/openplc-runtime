@@ -84,7 +84,7 @@ break ib_pkt_decode
 # ------------------------------------------------------------------ app loading
 # The loader for the downloaded PLC application.
 break get_entry
-break removeEntry
+break plc_app_activate
 break get_so_file
 
 # ------------------------------------------------------------------ module side

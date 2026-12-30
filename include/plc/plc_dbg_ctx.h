@@ -10,8 +10,8 @@
  * hooks. The debug server thread (plc_dbg.c) mutates the control fields in
  * response to client commands, the application hook consumes them.
  *
- * Only naturally aligned 32-bit (or smaller) volatile fields are shared, so
- * plain volatile access is enough - no locking on either side.
+ * The scan owner holds the runtime mutex during hooks. A suspended hook
+ * calls yield to let the debugger acquire it between command checks.
  */
 
 #include <stdint.h>

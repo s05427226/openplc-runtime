@@ -24,3 +24,16 @@ ADD_TEST(NAME ib_iom COMMAND test_ib_iom)
 ADD_EXECUTABLE(test_io unit/test_io.c unit/io_fixture.c)
 TARGET_LINK_LIBRARIES(test_io PRIVATE plc_mod_io_registry)
 ADD_TEST(NAME io COMMAND test_io)
+
+# Inject short writes into the storage implementation only. Test files and
+# command traffic stay in a private working directory and in memory.
+ADD_LIBRARY(runtime_storage OBJECT ${PROJECT_SOURCE_DIR}/modules/storage/src/plc_file.c)
+TARGET_INCLUDE_DIRECTORIES(runtime_storage PRIVATE
+    ${PROJECT_SOURCE_DIR}/modules/storage/include ${PROJECT_SOURCE_DIR}/platform/include)
+TARGET_COMPILE_DEFINITIONS(runtime_storage PRIVATE fwrite=runtime_fwrite)
+ADD_EXECUTABLE(test_runtime unit/test_runtime.c $<TARGET_OBJECTS:runtime_storage>)
+TARGET_LINK_LIBRARIES(test_runtime PRIVATE plc_mod_debug plc_mod_io_registry)
+FILE(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/runtime-test)
+ADD_TEST(NAME runtime COMMAND test_runtime)
+SET_TESTS_PROPERTIES(runtime PROPERTIES TIMEOUT 30
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/runtime-test)

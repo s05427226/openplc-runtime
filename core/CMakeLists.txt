@@ -15,6 +15,7 @@
 SET(PLC_CORE_SOURCES
     src/plc_app_default.c
     src/plc_app_loader.c
+    src/plc_runtime.c
     src/plc_iom.c
     src/plc_rtc.c
     src/plc_wait_tmr.c

@@ -7,11 +7,6 @@
 #include <plc/plc_abi.h>
 #include <plc/plc_iom.h>
 
-//Debug serial port access functions
-extern int dbg_srv_write(unsigned char *d, unsigned short n);
-extern int dbg_srv_read(unsigned char *d, unsigned short n);
-extern void dbg_srv_init(void);
-
 //Debug protocol handler
 //States
 #define GET_CMD                             0
@@ -179,7 +174,7 @@ typedef union {
 typedef struct
 {
     int state;
-    uint32_t timer;
+    uint64_t timer;
     unsigned char cmd;
 
     unsigned short tmp_len;
@@ -188,7 +183,6 @@ typedef struct
     int data_len;
     unsigned char *data;
 
-    void (*data_hook)(void);
 
     bool bp_is_set; /* BP_SET / BP_CLR shared payload states */
 
@@ -219,17 +213,11 @@ typedef struct
 //extern void plc_boot_mode_enter(void);
 extern uint8_t plc_state;
 
-void set_dbg_mode(bool dbg);
-bool is_in_dbg_mode();
-
-extern void plc_app_start(void);
-extern void plc_app_stop(void);
-
+bool is_in_dbg_mode(void);
+void dbg_session(int client);
 extern void dbg_init(void);
-extern void dbg_handler(void);
 extern void *dbg_server(void *);
 
-extern void *get_entry();
 void load_config();
 
 #endif /* _PLC_DBG_H_ */
