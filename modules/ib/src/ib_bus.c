@@ -190,7 +190,10 @@ static int exchange(ib_bus_t *bus, ib_pkt_t *req, ib_pkt_t *resp,
     uint64_t deadline = pal_time_ms() + timeout_ms;
     req->src = bus->node;
     req->seq = bus->tx_seq++;
-    req->flags |= IB_FLAG_ACK_REQ;
+    if (!ack_only && req->type == IB_MSG_IO_RANGES)
+        req->flags &= (uint8_t)~IB_FLAG_ACK_REQ;
+    else
+        req->flags |= IB_FLAG_ACK_REQ;
     uint32_t attempts = (uint32_t)bus->retries + 1;
     for (uint32_t i = 0; i < attempts; ++i) {
         uint64_t now = pal_time_ms();
@@ -222,7 +225,7 @@ static int exchange(ib_bus_t *bus, ib_pkt_t *req, ib_pkt_t *resp,
                     return IB_OK;
                 continue;
             }
-            if (!ack_only && peer && pkt.seq == req->seq) {
+        if (!ack_only && peer && pkt.seq == req->seq && pkt.type == req->type) {
                 if (resp)
                     *resp = pkt;
                 return IB_OK;

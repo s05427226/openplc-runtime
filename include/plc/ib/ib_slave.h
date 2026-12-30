@@ -15,7 +15,7 @@ extern "C" {
  * module firmware.
  *
  * The module owns its own task which polls the bus and
- *   - answers IB_MSG_IO_IMAGE requests with its input image
+ *   - answers IB_MSG_IO_IMAGE and negotiated IB_MSG_IO_RANGES requests
  *   - stores the output image the CPU sent
  *   - answers IB_MSG_CMD (start / stop / reset)
  *   - sends a heartbeat once a second

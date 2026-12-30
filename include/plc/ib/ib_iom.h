@@ -19,12 +19,9 @@ extern "C" {
  * exchanges them with the peer, so get() / set() inside the PLC scan stay
  * short and never block on the bus.
  *
- * Exchange, once per cycle:
- *   CPU -> IO module   IB_MSG_IO_IMAGE, img = OUTPUT, the output image
- *   IO module -> CPU   IB_MSG_IO_IMAGE, img = INPUT,  the input image
- *
- * One round trip per cycle in each direction, which is the minimum a
- * master/slave bus allows.
+ * An empty OUTPUT polls the inputs and negotiates IB_MSG_IO_RANGES.
+ * Each subsequent refresh exchanges the mapped bytes in one round trip,
+ * or complete IB_MSG_IO_IMAGE snapshots with a legacy peer.
  */
 
 /* Protocol id of the remote I/O locations (see modules/io/registry). */

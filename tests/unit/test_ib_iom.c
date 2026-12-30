@@ -152,6 +152,100 @@ static void test_image_exchange(void)
 
 /* Stop the loopback peer after a successful handshake. The real master
  * must drain its outstanding segmented request, including the retry. */
+static void wait_refresh(void)
+{
+    ib_iom_stat_t before, after;
+    ib_iom_stat(&before);
+    uint64_t start = pal_time_ms();
+    do {
+        pal_sleep_ms(2);
+        ib_iom_stat(&after);
+    } while (after.exchanges < before.exchanges + 2 && pal_time_ms() - start < 1000);
+    EXPECT(after.link_up && after.exchanges >= before.exchanges + 2);
+    EXPECT(before.errors == after.errors && before.timeouts == after.timeouts);
+}
+
+static void check_remap(void)
+{
+    /* Full 128 bytes, sent as sixteen adjacent LWORDs in each direction. */
+    uint8_t in[128] = {0}, out[128];
+    plc_loc_dsc_t all[32];
+    uint32_t index[16];
+    for (unsigned i = 0; i < 128; ++i) {
+        slave_in[i] = (uint8_t)(255 - i);
+        out[i] = (uint8_t)(i + 1);
+    }
+    for (unsigned i = 0; i < 16; ++i) {
+        index[i] = i;
+        all[2*i] = (plc_loc_dsc_t){in + 8*i, PLC_LT_I, PLC_LSZ_L, 1, index+i, IB_IOM_PROTO};
+        all[2*i+1] = (plc_loc_dsc_t){out + 8*i, PLC_LT_Q, PLC_LSZ_L, 1, index+i, IB_IOM_PROTO};
+    }
+    ib_slave_set_input(slave_in, sizeof slave_in);
+    EXPECT(map_locations(all, 32) && plc_iom_start());
+    EXPECT(plc_iom_set());
+    wait_refresh();
+    EXPECT(plc_iom_get() && !memcmp(in, slave_in, sizeof in));
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(!memcmp(out, slave_out, sizeof out));
+    plc_iom_stop();
+
+    /* Read-only exchanges, including a fresh capability probe, preserve Q. */
+    const uint32_t bit[] = {127, 7};
+    plc_loc_dsc_t high[] = {
+        { &in0,  PLC_LT_I, PLC_LSZ_X, 2, bit, IB_IOM_PROTO },
+        { &out0, PLC_LT_Q, PLC_LSZ_X, 2, bit, IB_IOM_PROTO }
+    };
+    EXPECT(map_locations(high, 1) && plc_iom_start());
+    slave_in[127] = 0;
+    ib_slave_set_input(slave_in, sizeof slave_in);
+    EXPECT(plc_iom_set());
+    wait_refresh();
+    EXPECT(plc_iom_get() && !in0);
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(!memcmp(out, slave_out, sizeof out));
+    plc_iom_stop();
+
+    /* Q-only table, including a zero-valued first publication. */
+    EXPECT(map_locations(high + 1, 1) && plc_iom_start());
+    wait_refresh();
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(!memcmp(out, slave_out, sizeof out));
+    out0 = 0;
+    EXPECT(plc_iom_set());
+    wait_refresh();
+    memset(out, 0, sizeof out);
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(!memcmp(out, slave_out, sizeof out));
+    out0 = 1;
+    EXPECT(plc_iom_set());
+    wait_refresh();
+    out[127] = 0x80;
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(!memcmp(out, slave_out, sizeof out));
+    plc_iom_stop();
+
+    /* Opposite address orders, more than eight runs and disjoint holes. */
+    const uint32_t sparse[] = {127, 103, 90, 72, 59, 45, 33, 20, 18, 9, 0};
+    memset(out, 0, sizeof out);
+    for (unsigned i = 0; i < 11; ++i) {
+        unsigned j = sparse[i];
+        in[j] = 0;
+        out[j] = (uint8_t)(42 + i);
+        all[2*i] = (plc_loc_dsc_t){in+j, PLC_LT_I, PLC_LSZ_B, 1, sparse+i, IB_IOM_PROTO};
+        all[2*i+1] = (plc_loc_dsc_t){out+j, PLC_LT_Q, PLC_LSZ_B, 1, sparse+i, IB_IOM_PROTO};
+    }
+    EXPECT(map_locations(all, 22) && plc_iom_start());
+    EXPECT(plc_iom_set());
+    wait_refresh();
+    EXPECT(plc_iom_get());
+    for (unsigned i = 0; i < 11; ++i)
+        EXPECT(in[sparse[i]] == slave_in[sparse[i]]);
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(!memcmp(out, slave_out, sizeof out));
+    plc_iom_stop();
+    EXPECT(map_locations(loc, sizeof loc / sizeof loc[0]));
+}
+
 static void check_drain(void)
 {
     ib_iom_stat_t before, after;
@@ -188,6 +282,7 @@ int main(void)
     EXPECT(ib_slave_start() == IB_OK);
 
     test_image_exchange();
+    check_remap();
 
     EXPECT(ib_iom_shutdown());
     EXPECT(ib_iom_shutdown());

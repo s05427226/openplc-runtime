@@ -60,7 +60,8 @@ typedef enum
     IB_MSG_ACK       = 0x05,   /* positive acknowledgement               */
     IB_MSG_NAK       = 0x06,   /* negative acknowledgement               */
     IB_MSG_CMD       = 0x07,   /* start / stop / reset command           */
-    IB_MSG_TYPE_CNT  = 0x08
+    IB_MSG_IO_RANGES = 0x08,   /* negotiated, atomic I/Q range exchange  */
+    IB_MSG_TYPE_CNT  = 0x09
 } ib_msg_type_t;
 
 /* One protocol data unit, transport independent. */

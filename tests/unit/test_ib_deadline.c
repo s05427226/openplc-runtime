@@ -43,7 +43,7 @@ static int recv_packet(ib_transport_t *tp, uint8_t *buf, uint16_t cap, uint32_t 
     if (background) {
         --background;
         pkt.type = IB_MSG_HEARTBEAT;
-        ++pkt.seq;
+        /* A peer's heartbeat counter can coincide with our request. */
         now += ms < 3 ? ms : 3;
     } else if (reply_cost) {
         now += reply_cost; /* can deliberately return late */
@@ -118,6 +118,13 @@ static void check_bus(bool ack)
     CHECK(EXCHANGE() == IB_OK);
     CHECK(now == 19 && reads == 1 && waits[0] == 16);
     if (!ack) CHECK(rsp.type == IB_MSG_IO_IMAGE && rsp.seq == req.seq);
+
+    reset();
+    background = 1;
+    reply_cost = 2;
+    CHECK(EXCHANGE() == IB_OK);
+    CHECK(handled == 1 && reads == 2 && now == 5);
+    if (!ack) CHECK(rsp.type == IB_MSG_IO_IMAGE && rsp.seq == req.seq);
     reset();
     reply_cost = 20;
     CHECK(EXCHANGE() == IB_ETIME);
@@ -147,11 +154,14 @@ static void check_bus(bool ack)
 }
 
 static ib_can_tp_t can_tp;
+static unsigned grants;
 static const uint8_t *script;
 static unsigned count;
 
 static int send_frame(ib_can_if_t *can, const ib_can_frame_t *frame)
 {
+    if (frame->data[0] == 0x30)
+        ++grants;
     ++sent;
     now += send_cost;
     return 1;
@@ -175,7 +185,7 @@ static int recv_frame(ib_can_if_t *can, ib_can_frame_t *frame, uint32_t ms)
 }
 
 #define SCRIPT(...) do { static const uint8_t frames[] = { __VA_ARGS__ }; \
-    reset(); script = frames; count = sizeof frames; ib_can_tp_reset(&can_tp); } while (0)
+    reset(); grants = 0; script = frames; count = sizeof frames; ib_can_tp_reset(&can_tp); } while (0)
 
 static void check_can(void)
 {
@@ -227,6 +237,61 @@ static void check_can(void)
     SCRIPT(0x30, 0x30, 0x30);
     CHECK(ib_bus_request(&bus, &req, NULL, 20) == IB_ETIME);
     CHECK(now == 20 && sent == 4 && reads == 4 && waits[3] == 11);
+
+    /* Crossed FFs. The first two grants from the peer allow one CF each.
+     * Its reply finishes during our second FC wait. */
+    SCRIPT(0x10, 0x30, 0x21, 0x22, 0x30);
+    can_tp.fc_bs_tx = 1;
+    CHECK(ib_can_tp_send(&can_tp, buf, 15) == 15);
+    CHECK(grants == 2 && sent == 5 && reads == 5 && now == 15);
+    CHECK(ib_can_tp_recv(&can_tp, buf, sizeof buf, 0) == 15);
+    CHECK(reads == 5 && buf[6] == 1 && buf[13] == 1);
+
+    /* A poll, FC wait and another poll can own different pieces. */
+    SCRIPT(0x10, 0x21, 0x30, 0x22);
+    CHECK(!ib_can_tp_recv(&can_tp, buf, sizeof buf, 0));
+    CHECK(ib_can_tp_send(&can_tp, buf, 8) == 8);
+    CHECK(grants == 2 && can_tp.rx_active && can_tp.rx_pos == 13);
+    CHECK(ib_can_tp_recv(&can_tp, buf, sizeof buf, 0) == 15);
+
+    /* Lost FC must time out without losing the opposite packet or
+     * restarting the original budget for each background frame. */
+    SCRIPT(0x10, 0x21, 0x22, 0x31, 0x31);
+    can_tp.fc_timeout = 14;
+    CHECK(ib_can_tp_send(&can_tp, buf, 8) == IB_ETIME);
+    CHECK(now == 14 && grants == 2 && waits[4] == 2);
+    CHECK(ib_can_tp_recv(&can_tp, buf, sizeof buf, 0) == 15);
+    SCRIPT(0x10, 0x23, 0x30, 0x10, 0x21, 0x22);
+    can_tp.fc_timeout = 200;
+    CHECK(ib_can_tp_send(&can_tp, buf, 8) == 8 && !can_tp.rx_active);
+    CHECK(ib_can_tp_recv(&can_tp, buf, sizeof buf, 10) == 15);
+
+    /* Preserve the oldest packets on overflow. Reset drains the inbox. */
+    SCRIPT(0x01, 0x02, 0x03, 0x30);
+    uint32_t dropped = can_tp.rx_dropped;
+    CHECK(ib_can_tp_send(&can_tp, buf, 8) == 8);
+    CHECK(can_tp.rx_dropped == dropped + 1);
+    CHECK(ib_can_tp_recv(&can_tp, buf, sizeof buf, 0) == 1);
+    CHECK(ib_can_tp_recv(&can_tp, buf, sizeof buf, 0) == 2);
+    CHECK(!ib_can_tp_recv(&can_tp, buf, sizeof buf, 0));
+
+    SCRIPT(0x10, 0x30, 0x21, 0x22, 0x30);
+    reply_cost = 1;
+    CHECK(!ib_can_tp_recv(&can_tp, buf, sizeof buf, 3) && can_tp.pending);
+    CHECK(ib_can_tp_send(&can_tp, buf, 15) == 15 && grants == 2);
+    ib_can_tp_reset(&can_tp);
+    CHECK(!ib_can_tp_recv(&can_tp, buf, sizeof buf, 0));
+
+    /* A device can return a peer FF just as our strict send expires. Do
+     * not extend the send or lose the FF. Expired CTS is never reused. */
+    SCRIPT(0x10, 0x21, 0x22);
+    can_tp.fc_timeout = 3;
+    CHECK(ib_can_tp_send(&can_tp, buf, 8) == IB_ETIME);
+    CHECK(now == 3 && can_tp.pending && !grants);
+    CHECK(ib_can_tp_recv(&can_tp, buf, sizeof buf, 7) == 15 && grants == 2);
+    SCRIPT(0x30);
+    CHECK(ib_can_tp_send(&can_tp, buf, 8) == IB_ETIME && !can_tp.pending);
+    CHECK(ib_can_tp_send(&can_tp, buf, 8) == IB_ETIME && sent == 2);
 }
 
 int main(void)

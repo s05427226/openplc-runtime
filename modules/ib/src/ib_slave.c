@@ -3,6 +3,11 @@
 #include <plc/pal/pal.h>
 
 #include <string.h>
+#include "ib_ranges.h"
+
+#if IB_SLAVE_INPUT_SZ > IB_IO_IMAGE_DATA_MAX || IB_SLAVE_OUTPUT_SZ > IB_IO_IMAGE_DATA_MAX
+#error "Remote I/O requires a single complete image in each direction"
+#endif
 
 /*
  * Slave side of the internal bus - the IO / communication module firmware.
@@ -35,6 +40,34 @@ static uint8_t         ib_slave_fw[2] = { 1, 0 };
 /* Request handling                                                           */
 /*---------------------------------------------------------------------------*/
 
+static int serve_ranges(const ib_pkt_t *pkt)
+{
+    const uint8_t *p = pkt->payload;
+    if (pkt->len < IB_RANGE_HEADER || p[0] > IB_RANGE_MAX || p[1] > IB_RANGE_MAX ||
+        p[2] != (p[1] ? sizeof ib_slave_img_out : 0))
+        return IB_EFMT;
+    unsigned header = ib_ranges_header_size(p);
+    if (pkt->len < header)
+        return IB_EFMT;
+    const uint8_t *inputs = p + IB_RANGE_HEADER;
+    const uint8_t *outputs = inputs + 2u * p[0];
+    int bytes = ib_ranges_size(outputs, p[1], sizeof ib_slave_img_out);
+    if (bytes < 0 || header + bytes != pkt->len ||
+        ib_ranges_size(inputs, p[0], sizeof ib_slave_img_in) < 0)
+        return IB_EFMT;
+
+    ib_pkt_t rsp = { .type = IB_MSG_IO_RANGES };
+    memcpy(rsp.payload, p, header);
+    rsp.payload[0] |= IB_RANGE_REPLY;
+    pal_mutex_lock(&ib_slave_lock);
+    if (p[1])
+        ib_ranges_scatter(ib_slave_img_out, sizeof ib_slave_img_out, p + header, outputs, p[1]);
+    rsp.len = (uint8_t)(header + ib_ranges_gather(rsp.payload + header,
+                                                 ib_slave_img_in, inputs, p[0]));
+    pal_mutex_unlock(&ib_slave_lock);
+    return ib_bus_reply(&ib_slave_bus, pkt, &rsp);
+}
+
 static int ib_slave_handler(void *ctx, const ib_pkt_t *pkt)
 {
     (void)ctx;
@@ -53,48 +86,35 @@ static int ib_slave_handler(void *ctx, const ib_pkt_t *pkt)
         return 0;
     }
 
+    if (pkt->type == IB_MSG_IO_RANGES)
+        return serve_ranges(pkt);
+
     if (pkt->type != (uint8_t)IB_MSG_IO_IMAGE) {
         return 0;
     }
 
-    {
-        ib_msg_io_image_t m;
+    ib_msg_io_image_t m;
+    if (ib_msg_unpack_io_image(pkt->payload, pkt->len, &m) != IB_OK ||
+        m.img != IB_IMG_OUTPUT || m.offset || m.len > sizeof ib_slave_img_out)
+        return IB_EFMT;
+    bool probe = m.flags == IB_IO_IMG_F_PROBE;
+    if ((probe && m.len) || (!probe && (m.flags & (IB_IO_IMG_F_PROBE | IB_IO_IMG_F_RANGES))))
+        return IB_EFMT;
 
-        if (ib_msg_unpack_io_image(pkt->payload, pkt->len, &m) != IB_OK) {
-            return 0;
-        }
-        if (m.img != IB_IMG_OUTPUT) {
-            return 0;                    /* we only serve output requests  */
-        }
+    /* Legacy writes (including the probe utility's short write) start at
+     * zero. An empty OUTPUT never changes any part of the output image. */
+    pal_mutex_lock(&ib_slave_lock);
+    if (m.len)
+        memcpy(ib_slave_img_out, m.data, m.len);
+    m.img = IB_IMG_INPUT;
+    m.flags = probe ? IB_IO_IMG_F_RANGES : 0;
+    m.len = sizeof ib_slave_img_in;
+    memcpy(m.data, ib_slave_img_in, m.len);
+    pal_mutex_unlock(&ib_slave_lock);
 
-        /* What the CPU wrote is our output image. */
-        pal_mutex_lock(&ib_slave_lock);
-        if (m.len <= IB_SLAVE_OUTPUT_SZ) {
-            memcpy(ib_slave_img_out, m.data, m.len);
-        }
-        pal_mutex_unlock(&ib_slave_lock);
-
-        /* Answer with our input image. */
-        {
-            ib_msg_io_image_t r;
-            ib_pkt_t          rsp;
-
-            memset(&r, 0, sizeof(r));
-            r.img    = IB_IMG_INPUT;
-            r.offset = 0;
-
-            pal_mutex_lock(&ib_slave_lock);
-            r.len = (uint16_t)IB_SLAVE_INPUT_SZ;
-            memcpy(r.data, ib_slave_img_in, IB_SLAVE_INPUT_SZ);
-            pal_mutex_unlock(&ib_slave_lock);
-
-            memset(&rsp, 0, sizeof(rsp));
-            rsp.type = (uint8_t)IB_MSG_IO_IMAGE;
-            rsp.len  = (uint8_t)ib_msg_pack_io_image(&r, rsp.payload,
-                                                    sizeof(rsp.payload));
-            return ib_bus_reply(&ib_slave_bus, pkt, &rsp);
-        }
-    }
+    ib_pkt_t rsp = { .type = IB_MSG_IO_IMAGE };
+    rsp.len = (uint8_t)ib_msg_pack_io_image(&m, rsp.payload, sizeof rsp.payload);
+    return ib_bus_reply(&ib_slave_bus, pkt, &rsp);
 }
 
 /*

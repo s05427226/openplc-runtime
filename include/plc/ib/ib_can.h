@@ -43,6 +43,7 @@ extern "C" {
 
 #define IB_CAN_MAX_DLC      8u
 #define IB_CAN_TP_BUF_MAX  (IB_HDR_LEN + IB_PAYLOAD_MAX + IB_CRC_LEN)
+#define IB_CAN_TP_INBOX    2u
 
 /* CAN frame flags. */
 #define IB_CAN_F_EFF   0x01u  /* 29 bit extended identifier             */
@@ -110,6 +111,14 @@ typedef struct
     uint8_t  rx_sn;
     bool     rx_active;
 
+    /* Complete peer packets collected while this endpoint waits for FC.
+     * Single owner, no allocation or callbacks from the send path. */
+    struct {
+        uint16_t len;
+        uint8_t data[IB_CAN_TP_BUF_MAX];
+    } inbox[IB_CAN_TP_INBOX];
+    uint8_t head, count;
+
     /* Sender side segmentation. */
     uint8_t  tx_sn;
     bool     tx_active;
@@ -159,7 +168,7 @@ int ib_can_tp_send(ib_can_tp_t *tp, const uint8_t *buf, uint16_t len);
 int ib_can_tp_recv(ib_can_tp_t *tp, uint8_t *buf, uint16_t cap,
                    uint32_t timeout_ms);
 
-/* Discard a partially received transfer. */
+/* Discard partial and queued transfers. */
 void ib_can_tp_reset(ib_can_tp_t *tp);
 
 /*

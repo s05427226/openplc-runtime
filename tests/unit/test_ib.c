@@ -79,9 +79,48 @@ static int io_handler(void *ctx, const ib_pkt_t *pkt)
     return ib_bus_reply(&io_bus, pkt, &rsp);
 }
 
+/* Hold each sender after putting its first FF on the real loopback.
+ * Neither side can read until both FFs are on the wire. */
+static int (*send_raw)(ib_can_if_t *, const ib_can_frame_t *);
+static unsigned first_frames, heartbeats;
+static int heartbeat_rc;
+
+static int cross_first_frames(ib_can_if_t *can, const ib_can_frame_t *frame)
+{
+    int rc = send_raw(can, frame);
+    if ((frame->data[0] >> 4) != 1)
+        return rc;
+    uint64_t start = pal_time_ms();
+    pal_mutex_lock(&io_lock);
+    if (first_frames < 2)
+        ++first_frames;
+    while (first_frames < 2 && pal_time_ms() - start < 150) {
+        pal_mutex_unlock(&io_lock);
+        pal_yield();
+        pal_mutex_lock(&io_lock);
+    }
+    bool crossed = first_frames == 2;
+    pal_mutex_unlock(&io_lock);
+    return crossed ? rc : IB_ETIME;
+}
+
+static int receive_heartbeat(void *ctx, const ib_pkt_t *pkt)
+{
+    ib_msg_heartbeat_t hb;
+    if (pkt->type == IB_MSG_HEARTBEAT && pkt->seq == 0 &&
+        ib_msg_unpack_heartbeat(pkt->payload, pkt->len, &hb) == IB_OK &&
+        hb.state == IB_STATE_RUN && hb.uptime_ms == 123)
+        ++heartbeats;
+    return 0;
+}
+
 static void *io_task(void *arg)
 {
     (void)arg;
+    ib_msg_heartbeat_t hb = { .uptime_ms = 123, .state = IB_STATE_RUN };
+    ib_pkt_t pkt = { .dst = IB_NODE_CPU, .type = IB_MSG_HEARTBEAT };
+    pkt.len = (uint8_t)ib_msg_pack_heartbeat(&hb, pkt.payload, sizeof pkt.payload);
+    heartbeat_rc = ib_bus_post(&io_bus, &pkt);
 
     pal_mutex_lock(&io_lock);
     while (io_run) {
@@ -457,6 +496,10 @@ int main(void)
     /* Start the slave task, then exercise the bus. */
     if (pal_mutex_init(&io_lock) != PAL_OK)
         return 1;
+    send_raw = cpu_can_if->send;
+    CHECK(send_raw == io_can_if->send);
+    io_can_if->send = cpu_can_if->send = cross_first_frames;
+    CHECK(ib_bus_set_handler(&cpu_bus, receive_heartbeat, NULL) == IB_OK);
     io_run = true;
     if (pal_thread_create(&io_thread, io_task, NULL,
                           PAL_THREAD_STACK_DEFAULT, 0) != PAL_OK) {
@@ -465,6 +508,7 @@ int main(void)
     }
 
     test_bus_request_response();
+    CHECK(heartbeats == 1 && cpu_bus.retx == 0);
     test_bus_send_acknowledged();
     test_bus_broadcast();
     test_bus_send_timeout();
@@ -473,6 +517,8 @@ int main(void)
     io_run = false;
     pal_mutex_unlock(&io_lock);
     CHECK(pal_thread_join(&io_thread) == PAL_OK);
+    CHECK(heartbeat_rc == IB_OK && first_frames == 2);
+    io_can_if->send = cpu_can_if->send = send_raw;
     pal_mutex_destroy(&io_lock);
 
     ib_bus_close(&cpu_bus);

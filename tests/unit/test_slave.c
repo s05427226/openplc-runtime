@@ -14,6 +14,8 @@ static unsigned opens, closes, lookups;
 static const char *expected_device;
 static uint32_t expected_bitrate;
 static pal_mutex_t gate;
+static ib_bus_t *slave;
+static ib_pkt_t reply;
 static unsigned callbacks;
 static bool held, joining;
 
@@ -116,6 +118,7 @@ int ib_bus_init(ib_bus_t *bus, ib_transport_t *tp, uint8_t node)
 
 int ib_bus_set_handler(ib_bus_t *bus, ib_handler_fn fn, void *ctx)
 {
+    slave = bus;
     bus->handler = fn;
     bus->handler_ctx = ctx;
     return fault == HANDLER ? IB_EIO : IB_OK;
@@ -130,7 +133,8 @@ void ib_bus_close(ib_bus_t *bus)
 
 int ib_bus_reply(ib_bus_t *bus, const ib_pkt_t *req, ib_pkt_t *rsp)
 {
-    (void)bus; (void)req; (void)rsp;
+    (void)bus; (void)req;
+    reply = *rsp;
     return IB_OK;
 }
 
@@ -191,6 +195,59 @@ static void *release_callback(void *unused)
     return NULL;
 }
 
+static void check_images(void)
+{
+    /* Invoke the registered handler synchronously, before starting a worker. */
+    ib_pkt_t old = { .type = IB_MSG_IO_IMAGE };
+    ib_msg_io_image_t image = { .img = IB_IMG_OUTPUT, .len = 2, .data = {17, 42} };
+    uint8_t output[IB_SLAVE_OUTPUT_SZ];
+    uint8_t input[IB_SLAVE_INPUT_SZ] = {0};
+    input[127] = 91;
+    ib_slave_set_input(input, sizeof input);
+#define DELIVER(packet) slave->handler(slave->handler_ctx, &(packet))
+#define PACK() old.len = (uint8_t)ib_msg_pack_io_image(&image, old.payload, sizeof old.payload)
+    PACK();
+    CHECK(DELIVER(old) == IB_OK);
+    CHECK(reply.type == IB_MSG_IO_IMAGE && reply.len == sizeof input + 6 &&
+          !reply.payload[1] && reply.payload[6 + 127] == 91);
+    image.flags = IB_IO_IMG_F_PROBE;
+    image.data[0] = 88;
+    PACK();
+    CHECK(DELIVER(old) == IB_EFMT);
+    image.len = 0;
+    PACK();
+    CHECK(DELIVER(old) == IB_OK && reply.payload[1] == IB_IO_IMG_F_RANGES);
+
+    ib_pkt_t req = { .type = IB_MSG_IO_RANGES, .len = 11,
+        .payload = {1, 2, IB_SLAVE_OUTPUT_SZ, 127, 1, 0, 1, 127, 1, 55, 66} };
+    ib_pkt_t bad = req;
+    --bad.len;
+    CHECK(DELIVER(bad) == IB_EFMT);
+    bad = req;
+    bad.payload[7] = 0;   /* overlapping writes */
+    CHECK(DELIVER(bad) == IB_EFMT);
+    bad = req;
+    bad.payload[7] = 128; /* second write outside Q */
+    CHECK(DELIVER(bad) == IB_EFMT);
+    bad = req;
+    bad.payload[4] = 2;   /* invalid I must also prevent writing Q */
+    CHECK(DELIVER(bad) == IB_EFMT);
+    bad = req;
+    bad.payload[0] = 0x81;
+    CHECK(DELIVER(bad) == IB_EFMT);
+    bad = req;
+    --bad.payload[2];
+    CHECK(DELIVER(bad) == IB_EFMT);
+    ib_slave_get_output(output, sizeof output);
+    CHECK(output[0] == 17 && output[1] == 42 && !output[127]);
+    CHECK(DELIVER(req) == IB_OK && reply.type == IB_MSG_IO_RANGES);
+    CHECK(reply.len == 10 && reply.payload[0] == 0x81 && reply.payload[9] == 91);
+    ib_slave_get_output(output, sizeof output);
+    CHECK(output[0] == 55 && !output[1] && output[127] == 66);
+#undef PACK
+#undef DELIVER
+}
+
 static void clean(void)
 {
     CHECK(ib_slave_shutdown() == IB_OK && ib_slave_stop() == IB_OK);
@@ -226,6 +283,7 @@ int main(void)
     CHECK(ib_slave_init_device(expected_device, expected_bitrate, IB_SLAVE_NODE) == IB_OK);
     CHECK(ib_slave_init(NULL, IB_SLAVE_NODE) != IB_OK);
     CHECK(opens == 1 && lookups == 1);
+    check_images();
     ib_slave_set_cmd_handler(command, &callbacks);
     held = true;
     CHECK(ib_slave_start() == IB_OK && ib_slave_start() == IB_OK);

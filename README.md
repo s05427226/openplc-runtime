@@ -90,6 +90,58 @@ handlers or transport callbacks. A late callback can delay shutdown, and a
 callback that never returns can prevent it. These budgets are not hard
 real-time guarantees.
 
+## Remote I/O over CAN
+
+The master defaults to disabled. To enable it on a configured board, set
+`IB_IOM_ENABLED=1` in the board configuration, give the peers matching
+image capacities (default 128 bytes each), and map protocol 1 inputs or
+outputs. For example, `%IB1.127` selects input byte 127 and `%QX1.127.7`
+selects bit 7 of output byte 127. Wide locations use element indices.
+With no remote I/Q locations the master does no exchanges.
+
+On start, after a table change or after losing the link, the master sends
+an empty, zero-offset OUTPUT with image flag `0x40`. This reads the full
+input image without writing outputs. Only an exact `0x80` capability
+reply enables range exchange. An older slave returns an ordinary full
+INPUT and continues with the legacy protocol. Older masters can continue
+to use zero-offset image requests. Upgrade both sides for simultaneous
+transmit handling and reduced traffic. Rebuild users of `ib_can_tp_t`.
+
+* The master builds separate byte ranges from the sorted I and Q tables.
+  Overlapping and adjacent locations share a range. Each direction has
+  up to eight ranges. When adding a ninth, the smallest gap is included.
+  Every refresh carries the current snapshot even if its values are zero
+  or unchanged. The default 20 ms poll window follows each exchange.
+* Until a complete scan publishes Q, and for input-only tables, the
+  slave keeps its outputs unchanged. A publication replaces the entire
+  output image as before. Unmapped bytes and bits are zero. Stopping sends
+  no final output. A failed exchange invalidates the link, capability
+  and published snapshot. Recovery requires another complete publication.
+* `IB_MSG_IO_RANGES` (`0x08`) carries three one-byte fields (I count,
+  Q count, Q image capacity or zero), then I and Q (offset, length) byte
+  pairs and the Q bytes in order. The response echoes the layout with
+  bit 7 of the I count set and carries the requested I bytes. A separate
+  type prevents an old peer from treating these bytes as a legacy write
+  even if the device is replaced mid-run. Both directions validate the
+  full layout and size before applying data. The input reply confirms
+  the exchange. Commands and legacy requests retain their ACK behavior.
+* A one-byte mapping in each direction uses 8 classic CAN frames per
+  refresh including flow control. The 128-byte pair takes 48 frames.
+  The initial legacy read takes 31. The independent slave heartbeat uses
+  4 frames and still runs on its own timer. A heartbeat confirms neither
+  input freshness nor physical output state.
+
+Keep a single bus owner per endpoint. While waiting for flow control,
+the transport also reassembles incoming data and grants reverse flow
+control. The next receive drains complete packets in order. Each endpoint
+holds two complete packets, a partial packet and one late frame. Overflow
+drops the newest packet and increments `rx_dropped`. Send, reverse traffic
+and retries share the request deadline. Replies must match peer, sequence
+and type. Other traffic, including heartbeats, goes to normal dispatch.
+
+For an offline check after building with tests enabled, run
+`ctest --test-dir <build> -R '^(ib.*|io|slave)$' --output-on-failure`.
+
 ## Platform and worker contracts
 
 Darwin defaults to the POSIX simulation with the sim board and in-process

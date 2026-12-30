@@ -87,8 +87,10 @@ PUBLIC int ib_bus_poll(ib_bus_t *bus, uint32_t timeout_ms);
 
 /*
  * timeout_ms is the total budget including retries, as for ib_bus_send.
- * Reliable request / response. Sends req (ACK_REQ is set automatically) and
- * waits for the first non-ACK packet whose seq matches. The response is
+ * Reliable request / response. Requests a separate ACK except for negotiated
+ * IO_RANGES, where the matching input reply confirms receipt. The caller
+ * waits for a reply from the peer with the same sequence and type.
+ * Unrelated messages such as heartbeats go to the handler. The response is
  * copied to resp when resp is not NULL. Returns IB_OK, IB_ETIME or a
  * negative error.
  */

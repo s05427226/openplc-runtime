@@ -32,8 +32,7 @@ extern "C" {
 /*---------------------------------------------------------------------------*/
 /* IB_MSG_HEARTBEAT                                                           */
 /*                                                                           */
-/* Sent as a broadcast, so it has to fit into a single CAN frame - hence the */
-/* 7 byte payload. The patch level is available through IB_MSG_CONFIG.       */
+/* The slave unicasts this payload to the master using segmented CAN.        */
 /*---------------------------------------------------------------------------*/
 typedef struct
 {
@@ -50,14 +49,17 @@ typedef struct
 /*                                                                           */
 /* A chunk of the IO image. offset is the byte offset inside the image,      */
 /* A zero-length OUTPUT polls inputs without changing peer outputs.         */
-/* Other chunks carry 1..IB_IO_IMAGE_DATA_MAX bytes. Images are transferred */
-/* as several messages, the last one of a series is flagged with              */
-/* IB_IO_IMG_F_LAST so the peer knows when to commit.                        */
+/* The legacy slave accepts zero-offset snapshots. Negotiated IO_RANGES      */
+/* carries the I and Q descriptors together in a separate message type.      */
 /*---------------------------------------------------------------------------*/
 #define IB_IO_IMAGE_DATA_MAX 200u
 
 #define IB_IO_IMG_F_LAST   0x01u
 #define IB_IO_IMG_F_REQACK 0x02u
+/* Distinct values prevent a legacy echo from advertising support. Only
+ * an empty, zero-offset OUTPUT can be a capability probe. */
+#define IB_IO_IMG_F_PROBE  0x40u
+#define IB_IO_IMG_F_RANGES 0x80u
 
 typedef struct
 {

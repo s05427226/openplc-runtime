@@ -5,6 +5,7 @@
 #include <plc/pal/pal.h>
 #include <string.h>
 #include "ib_deadline.h"
+#include "ib_ranges.h"
 
 #if IB_IOM_INPUT_SZ > IB_IO_IMAGE_DATA_MAX || IB_IOM_OUTPUT_SZ > IB_IO_IMAGE_DATA_MAX
 #error "Remote I/O requires a single complete image in each direction"
@@ -24,7 +25,8 @@ static bool input_valid, has_outputs;
 
 /* Shared with the bus worker, always accessed under lock. */
 static uint8_t input[IB_IOM_INPUT_SZ], output[IB_IOM_OUTPUT_SZ];
-static bool active, busy, exiting, published;
+static bool active, busy, exiting, published, ranged;
+static ib_ranges_t inputs, outputs;
 static uint64_t last_reply;
 static ib_iom_stat_t stats;
 static const char ib_iom_err_proto[] = "Remote IO is disabled or the location is invalid";
@@ -33,6 +35,7 @@ static void invalidate(void)
 {
     stats.link_up = false;
     published = false;
+    ranged = false;
 }
 
 static void expire(void)
@@ -41,19 +44,91 @@ static void expire(void)
         invalidate();
 }
 
-static int exchange(const ib_msg_io_image_t *tx, ib_msg_io_image_t *rx)
+/* The registry sorts each direction by bit address. Merge overlaps and
+ * adjacent bytes. When a ninth span would be needed, absorb the smallest
+ * gap, keeping high isolated addresses cheap and the wire size bounded. */
+static void add_location(ib_ranges_t *map, plc_image_address_t a)
 {
-    ib_pkt_t req = {0}, rsp;
-    req.dst = IB_IOM_PEER;
-    req.type = IB_MSG_IO_IMAGE;
-    req.len = (uint8_t)ib_msg_pack_io_image(tx, req.payload, sizeof req.payload);
-    int rc = ib_bus_request(&bus, &req, &rsp, IB_IOM_TIMEOUT_MS);
-    if (rc != IB_OK)
-        return rc;
-    if (rsp.type != IB_MSG_IO_IMAGE ||
-        ib_msg_unpack_io_image(rsp.payload, rsp.len, rx) != IB_OK ||
-        rx->img != IB_IMG_INPUT || rx->offset != 0 || rx->len != sizeof input)
+    unsigned end = a.byte + (a.width ? a.width : 1u);
+    uint8_t *p = map->pairs;
+    unsigned n = 2u * map->count;
+    if (n && a.byte <= p[n - 2] + p[n - 1]) {
+        if (end > p[n - 2] + p[n - 1])
+            p[n - 1] = (uint8_t)(end - p[n - 2]);
+        return;
+    }
+    if (map->count == IB_RANGE_MAX) {
+        unsigned smallest = a.byte - p[n - 2] - p[n - 1], merge = n;
+        for (unsigned i = 2; i < n; i += 2) {
+            unsigned gap = p[i] - p[i - 2] - p[i - 1];
+            if (gap < smallest) {
+                smallest = gap;
+                merge = i;
+            }
+        }
+        if (merge == n) {
+            p[n - 1] = (uint8_t)(end - p[n - 2]);
+            return;
+        }
+        p[merge - 1] = (uint8_t)(p[merge] + p[merge + 1] - p[merge - 2]);
+        memmove(p + merge, p + merge + 2, n - merge - 2);
+        n -= 2;
+        --map->count;
+    }
+    p[n] = (uint8_t)a.byte;
+    p[n + 1] = (uint8_t)(end - a.byte);
+    ++map->count;
+}
+
+/* Called under lock. Only the copy in req travels across the unlocked bus
+ * wait. The first request after every invalidation is always read-only. */
+static void prepare_request(ib_pkt_t *req)
+{
+    req->dst = IB_IOM_PEER;
+    if (!ranged) {
+        ib_msg_io_image_t tx = { .img = IB_IMG_OUTPUT };
+        if (!stats.link_up)
+            tx.flags = IB_IO_IMG_F_PROBE;
+        else if (published) {
+            tx.len = sizeof output;
+            memcpy(tx.data, output, sizeof output);
+        }
+        req->type = IB_MSG_IO_IMAGE;
+        req->len = (uint8_t)ib_msg_pack_io_image(&tx, req->payload, sizeof req->payload);
+        return;
+    }
+
+    req->type = IB_MSG_IO_RANGES;
+    uint8_t *p = req->payload;
+    p[0] = inputs.count;
+    p[1] = published ? outputs.count : 0;
+    p[2] = published ? sizeof output : 0;
+    memcpy(p + IB_RANGE_HEADER, inputs.pairs, 2u * p[0]);
+    memcpy(p + IB_RANGE_HEADER + 2u * p[0], outputs.pairs, 2u * p[1]);
+    unsigned header = ib_ranges_header_size(p);
+    req->len = (uint8_t)(header + ib_ranges_gather(p + header, output, outputs.pairs, p[1]));
+}
+
+static int accept_reply(const ib_pkt_t *req, const ib_pkt_t *rsp)
+{
+    if (rsp->type != req->type)
         return IB_EFMT;
+    if (req->type == IB_MSG_IO_RANGES) {
+        unsigned header = ib_ranges_header_size(req->payload);
+        int size = ib_ranges_size(inputs.pairs, inputs.count, sizeof input);
+        if (size < 0 || rsp->len != header + size ||
+            rsp->payload[0] != (inputs.count | IB_RANGE_REPLY) ||
+            memcmp(rsp->payload + 1, req->payload + 1, header - 1))
+            return IB_EFMT;
+        ib_ranges_scatter(input, sizeof input, rsp->payload + header, inputs.pairs, inputs.count);
+        return IB_OK;
+    }
+    ib_msg_io_image_t rx;
+    if (ib_msg_unpack_io_image(rsp->payload, rsp->len, &rx) != IB_OK ||
+        rx.img != IB_IMG_INPUT || rx.offset || rx.len != sizeof input)
+        return IB_EFMT;
+    ranged = req->payload[1] == IB_IO_IMG_F_PROBE && rx.flags == IB_IO_IMG_F_RANGES;
+    memcpy(input, rx.data, sizeof input);
     return IB_OK;
 }
 
@@ -69,24 +144,25 @@ static void *ib_iom_task(void *arg)
             continue;
         }
 
-        /* Before the first complete Q image, request only the peer's inputs.
-         * A zero-length OUTPUT leaves its physical outputs untouched. */
-        ib_msg_io_image_t tx = { .img = IB_IMG_OUTPUT }, rx;
+        ib_pkt_t req = {0}, rsp;
         expire();
-        if (published) {
-            tx.len = sizeof output;
-            memcpy(tx.data, output, sizeof output);
-        }
+        prepare_request(&req);
         busy = true;
         stats.in_flight = true;
         pal_mutex_unlock(&lock);
-        int rc = exchange(&tx, &rx);
+        int rc = ib_bus_request(&bus, &req, &rsp, IB_IOM_TIMEOUT_MS);
         pal_mutex_lock(&lock);
         stats.in_flight = false;
+        if (rc == IB_OK && active) {
+            /* A concurrent scan may have expired the link during this
+             * wait. Only a fresh read-only probe may bring it back up. */
+            expire();
+            bool probe = req.type == IB_MSG_IO_IMAGE && req.payload[1] == IB_IO_IMG_F_PROBE;
+            rc = (stats.link_up || probe) ? accept_reply(&req, &rsp) : IB_ETIME;
+        }
         if (rc == IB_OK) {
             ++stats.exchanges;
             if (active) {
-                memcpy(input, rx.data, sizeof input);
                 last_reply = pal_time_ms();
                 stats.link_up = true;
             }
@@ -156,31 +232,33 @@ void ib_iom_start(void)
 {
     if (!initialized || exiting)
         return;
-    bool mapped = false;
-    has_outputs = false;
-    for (uint16_t i = 0; i < PLC_APP->l_sz; ++i) {
-        plc_loc_tbl_t loc = PLC_APP->l_tab[i];
-        if (loc->proto == IB_IOM_PROTO && loc->v_type != PLC_LT_M) {
-            mapped = true;
-            has_outputs |= loc->v_type == PLC_LT_Q;
-        }
-    }
-    if (!mapped)
-        return;
-
     pal_mutex_lock(&lock);
     if (active) {
         pal_mutex_unlock(&lock);
         return;
     }
+    inputs.count = outputs.count = 0;
+    for (uint16_t i = 0; i < PLC_APP->l_sz; ++i) {
+        plc_loc_tbl_t loc = PLC_APP->l_tab[i];
+        if (loc->proto != IB_IOM_PROTO || loc->v_type == PLC_LT_M)
+            continue;
+        plc_image_address_t a;
+        bool in = loc->v_type == PLC_LT_I;
+        if (plc_image_address(loc, in ? sizeof input : sizeof output, &a))
+            add_location(in ? &inputs : &outputs, a);
+    }
+    has_outputs = outputs.count != 0;
+    invalidate();
     pal_mutex_unlock(&lock);
-    /* While stopped a peer may have begun a segmented heartbeat and be
-     * waiting for flow control. Finish receiving it before our first send. */
+    if (!inputs.count && !has_outputs)
+        return;
+
     ib_bus_poll(&bus, 5);
     memset(scan_output, 0, sizeof scan_output);
     pal_mutex_lock(&lock);
     active = true;
     pal_mutex_unlock(&lock);
+
     uint64_t start = pal_time_ms();
     while (!ib_iom_test_hw() && pal_time_ms() - start < IB_IOM_TIMEOUT_MS)
         pal_sleep_ms(1);

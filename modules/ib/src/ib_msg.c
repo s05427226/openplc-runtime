@@ -27,6 +27,7 @@ const char *ib_msg_type_name(uint8_t type)
     switch (type) {
     case IB_MSG_HEARTBEAT: return "heartbeat";
     case IB_MSG_IO_IMAGE:  return "io-image";
+    case IB_MSG_IO_RANGES: return "io-ranges";
     case IB_MSG_DIAG:      return "diag";
     case IB_MSG_CONFIG:    return "config";
     case IB_MSG_ACK:       return "ack";
