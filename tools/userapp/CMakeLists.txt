@@ -48,16 +48,34 @@ endif()
 get_filename_component(GCC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
 
 # ---------------------------------------------------------------- iec2c pass
-# Runs at configure time (fast). "regen" target re-runs it plus cmake.
+# Resource names are determined by the ST itself. Reconfigure before building
+# when the input changes, then enumerate only this translation's outputs.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${ST_FILE}" "${IEC2C_EXE}")
+set(IEC_OUT "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/iec2c")
+file(REMOVE_RECURSE "${IEC_OUT}")
+file(MAKE_DIRECTORY "${IEC_OUT}")
 execute_process(
   COMMAND "${IEC2C_EXE}" -f -p -d
           "-I${MATIEC_PREFIX}/lib"
-          "-T${CMAKE_CURRENT_BINARY_DIR}"
+          "-T${IEC_OUT}"
           "${ST_FILE}"
   RESULT_VARIABLE IEC2C_RES
   OUTPUT_VARIABLE IEC2C_OUT ERROR_VARIABLE IEC2C_ERR)
-if(NOT IEC2C_RES EQUAL 0)
+if(NOT IEC2C_RES STREQUAL "0")
   message(FATAL_ERROR "iec2c failed (${IEC2C_RES}):\n${IEC2C_OUT}\n${IEC2C_ERR}")
+endif()
+file(GLOB IEC_SOURCES RELATIVE "${IEC_OUT}" "${IEC_OUT}/*.c")
+if(NOT IEC_SOURCES OR NOT EXISTS "${IEC_OUT}/POUS.c" OR
+   NOT EXISTS "${IEC_OUT}/LOCATED_VARIABLES.h")
+  message(FATAL_ERROR "Incomplete iec2c output in ${IEC_OUT}")
+endif()
+# Keep the paths consumed by the debugger and existing user C code.
+execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                "${IEC_OUT}" "${CMAKE_CURRENT_BINARY_DIR}"
+                RESULT_VARIABLE COPY_RES)
+if(NOT COPY_RES STREQUAL "0")
+  message(FATAL_ERROR "Could not publish iec2c output (${COPY_RES})")
 endif()
 message(STATUS "iec2c: ${ST_FILE} OK")
 
@@ -66,10 +84,8 @@ add_custom_target(regen
   COMMENT "regenerating userapp (re-runs iec2c)"
   VERBATIM)
 
-file(GLOB GEN_SRCS "${CMAKE_CURRENT_BINARY_DIR}/*.c")
-if(NOT GEN_SRCS)
-  message(FATAL_ERROR "iec2c produced no C files in ${CMAKE_CURRENT_BINARY_DIR}")
-endif()
+set(GEN_SRCS ${IEC_SOURCES})
+list(TRANSFORM GEN_SRCS PREPEND "${CMAKE_CURRENT_BINARY_DIR}/")
 # POUS.c is a fragment textually included by res.c; app_stmts_loc.c is the
 # statement map consumed by the debugger client (parsed, not compiled);
 # app_vars.c / plc_dbg_cfuncs.c are generated below and appended explicitly.
@@ -241,7 +257,7 @@ if(NOT C_SOURCES STREQUAL "")
               "-I${PLCRTE_ROOT}/include"
               "-I${CMAKE_CURRENT_BINARY_DIR}"
               "${src}" -o "${objfile}"
-      DEPENDS "${src}" "${PLCRTE_ROOT}/tools/userapp/app_dbg.h"
+      DEPENDS "${src}" "${PLCRTE_ROOT}/tools/userapp/app_dbg.h" "${ST_FILE}"
       COMMENT "instrumenting ${base}"
       VERBATIM)
     list(APPEND USER_OBJS "${objfile}")
@@ -320,13 +336,17 @@ foreach(gsrc ${GEN_SRCS})
             "-I${PLCRTE_ROOT}/lib/C"
             "-I${CMAKE_CURRENT_BINARY_DIR}"
             "${gsrc}" -o "${gobjfile}"
-    DEPENDS "${gsrc}"
+    DEPENDS "${gsrc}" "${ST_FILE}" "${CMAKE_CURRENT_BINARY_DIR}/POUS.c"
     COMMENT "compiling generated ${gbase}"
     VERBATIM)
   list(APPEND GEN_OBJS "${gobjfile}")
 endforeach()
 
 set(SHIM_OBJ "${CMAKE_CURRENT_BINARY_DIR}/app_debug_shim.c.obj")
+# Some Make implementations compare timestamps at whole-second resolution.
+# Even a newly translated POUS.c can therefore look as old as its includer.
+# Invalidate consumers once per translation, not on ordinary no-op builds.
+file(REMOVE ${GEN_OBJS} ${USER_OBJS} "${SHIM_OBJ}")
 add_custom_command(
   OUTPUT  "${SHIM_OBJ}"
   COMMAND "${CMAKE_C_COMPILER}" -c -g -O0 -std=gnu99

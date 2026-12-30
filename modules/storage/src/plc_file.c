@@ -3,7 +3,6 @@
 #include <plc/pal/pal.h>
 
 #include <stdio.h>
-#include <errno.h>
 #include <ctype.h>
 #include <string.h>
 #include <stdlib.h>
@@ -17,8 +16,8 @@
  * provided by the PAL.
  */
 
-/* Only the debug connection writes the staging stream. The scan owner takes
- * it over when the connection waits for the result of DOWNLOAD_STATUS. */
+/* The debug connection owns the stream. Only a closed, new candidate
+ * is handed to the scan owner for installation. */
 #define APP_ID_FILE "lasttransferedPLC.md5"
 #define STAGED_ID   APP_ID_FILE ".tmp"
 #define STAGED_BIN  "tmp.bin"
@@ -87,14 +86,41 @@ void plc_file_set_id(const char id[32])
         memcpy(staged_id, id, 32);
 }
 
-bool plc_file_stage(char filename[40])
+static bool same_image(const char *filename)
 {
-    if (!stream)
-        return false;
+    FILE *incoming = fopen(STAGED_BIN, "rb");
+    FILE *active = fopen(filename, "rb");
+    bool equal = false;
+    if (incoming && active) {
+        unsigned char a[512], b[512];
+        for (;;) {
+            size_t n = fread(a, 1, sizeof a, incoming);
+            if (fread(b, 1, sizeof b, active) != n || memcmp(a, b, n))
+                break;
+            if (n < sizeof a) {
+                equal = feof(incoming) && feof(active) &&
+                        !ferror(incoming) && !ferror(active);
+                break;
+            }
+        }
+    }
+    if (incoming) fclose(incoming);
+    if (active) fclose(active);
+    return equal;
+}
+
+plc_file_result_t plc_file_prepare(void)
+{
+    if (failed)
+        return PLC_FILE_ERROR;
+    if (!stream && !staged_id[0])
+        return PLC_FILE_IDLE;
+    if (!stream || !staged_id[0])
+        return PLC_FILE_INCOMPLETE;
     int rc = fclose(stream);
     stream = NULL;
-    if (rc || failed || !staged_id[0])
-        return false;
+    if (rc)
+        return PLC_FILE_ERROR;
 
     /* Do not replace a loaded library, including on case-insensitive hosts. */
     char active[33];
@@ -103,7 +129,16 @@ bool plc_file_stage(char filename[40])
     while (i < 32 && tolower((unsigned char)active[i]) ==
                      tolower((unsigned char)staged_id[i]))
         ++i;
-    if (i == 32)
+    if (i != 32)
+        return PLC_FILE_READY;
+    char filename[40];
+    snprintf(filename, sizeof filename, "%s%s", active, pal_lib_ext());
+    return same_image(filename) ? PLC_FILE_IDENTICAL : PLC_FILE_ERROR;
+}
+
+bool plc_file_stage(char filename[40])
+{
+    if (stream || !staged_bin || !staged_id[0] || failed)
         return false;
     snprintf(filename, 40, "%s%s", staged_id, pal_lib_ext());
     if (pal_rename(STAGED_BIN, filename) != PAL_OK)
@@ -142,45 +177,87 @@ void plc_file_abort(void)
     failed = staged_bin = false;
 }
 
-static FILE *g_binFile = NULL;
-int plc_tx_file_init(char *filename)
+/* Attachments are independent transactions. Keep the previous file intact
+ * until the declared bytes have arrived and the buffered writes have closed. */
+static struct {
+    FILE *file;
+    char *target, *part;
+    uint32_t length, remaining, block_size, blocks, received, next;
+} tx;
+
+void plc_tx_file_abort(void)
 {
-    if(g_binFile)
-        return 0;
-
-    g_binFile = fopen(filename, "wb");
-    if (g_binFile == NULL)
-    {
-        printf("can't open %s, error:%s\n", filename, strerror(errno));
-        return -1;
+    if (tx.file) {
+        fclose(tx.file);
+        pal_remove(tx.part);
     }
-
-    return 0;
+    free(tx.target);
+    memset(&tx, 0, sizeof tx);
 }
 
-void plc_tx_file_deinit(int len)
+void plc_tx_file_begin(const char *name, uint32_t capacity, int32_t length,
+                       uint32_t block_size)
 {
-    if(!g_binFile)
+    static const char suffix[] = ".plc-part";
+    plc_tx_file_abort();
+    if (length < 0 || !block_size || !capacity || !name[0])
         return;
-
-    fseek(g_binFile, 0, SEEK_END);
-    long file_size = ftell(g_binFile);
-
-    if(file_size > len)
-    {
-        int bytes_to_remove = file_size - len;
-
-        fseek(g_binFile, -bytes_to_remove, SEEK_END);
-        pal_ftruncate(g_binFile, ftell(g_binFile));
+    const char *end = memchr(name, 0, capacity);
+    size_t n = end ? (size_t)(end - name) : capacity;
+    tx.target = malloc(n + 1 + n + sizeof suffix);
+    if (!tx.target)
+        return;
+    memcpy(tx.target, name, n);
+    tx.target[n] = 0;
+    tx.part = tx.target + n + 1;
+    memcpy(tx.part, name, n);
+    memcpy(tx.part + n, suffix, sizeof suffix);
+    tx.file = fopen(tx.part, "wbx");
+    if (!tx.file) {
+        plc_tx_file_abort();
+        return;
     }
-
-
-    fclose(g_binFile);
-    g_binFile = NULL;
+    tx.length = tx.remaining = (uint32_t)length;
+    tx.block_size = block_size;
+    tx.blocks = tx.remaining / block_size + (tx.remaining % block_size != 0);
 }
 
-void plc_write_tx_file(char *buffer, uint32_t len)
+void plc_tx_file_count(uint32_t blocks)
 {
-    if (g_binFile)
-        fwrite(buffer, len, 1, g_binFile);
+    if (tx.file && blocks != tx.blocks)
+        plc_tx_file_abort();
+}
+
+void plc_write_tx_file(uint32_t number, const void *buffer)
+{
+    if (!tx.file)
+        return;
+    /* Accept zero- and one-based sequences independently for each file. */
+    if (!tx.received && number == 1)
+        tx.next = 1;
+    uint32_t n = tx.remaining < tx.block_size ? tx.remaining : tx.block_size;
+    if (!n || number != tx.next || fwrite(buffer, 1, n, tx.file) != n) {
+        plc_tx_file_abort();
+        return;
+    }
+    ++tx.next;
+    ++tx.received;
+    tx.remaining -= n;
+}
+
+bool plc_tx_file_finish(void)
+{
+    if (!tx.file || tx.remaining || tx.received != tx.blocks) {
+        plc_tx_file_abort();
+        return false;
+    }
+    bool written = fflush(tx.file) == 0 && !ferror(tx.file) &&
+                   ftell(tx.file) == (long)tx.length;
+    int rc = fclose(tx.file);
+    tx.file = NULL;
+    bool ok = written && rc == 0 && pal_rename(tx.part, tx.target) == PAL_OK;
+    if (!ok)
+        pal_remove(tx.part);
+    plc_tx_file_abort();
+    return ok;
 }

@@ -20,13 +20,14 @@
 static unsigned failures;
 static plc_app_abi_t old_app, candidate;
 static int fail_start, fail_rename, short_write, missing_entry;
+static bool fail_close;
 static unsigned old_closes, candidate_closes, starts, stops, outputs;
 static uint32_t diag;
 static pal_mutex_t events;
 enum phase { IDLE, GET, RUN, SET, BREAKPOINT };
 static enum phase pause_at, inside;
 static bool issued, quit, done, premature, timed_out;
-static uint8_t wire[2048], reply[128];
+static uint8_t wire[16384], reply[128];
 static size_t sent, received, length;
 static const char previous[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 static const char id[] = "0123456789abcdef0123456789abcdef";
@@ -188,6 +189,14 @@ size_t runtime_fwrite(const void *ptr, size_t size, size_t n, FILE *f)
     return fwrite(ptr, size, n, f);
 }
 
+int runtime_fclose(FILE *f)
+{
+    int rc = fclose(f);
+    if (!fail_close) return rc;
+    fail_close = false;
+    return EOF;
+}
+
 int TcpRecv(int fd, void *buf, int n, int flags)
 {
     if ((size_t)n > length - received) n = (int)(length - received);
@@ -222,9 +231,19 @@ static unsigned command(uint8_t cmd)
     return reply[1];
 }
 
-static unsigned download_as(const char *version)
+static unsigned status_reply(uint8_t cmd)
+{
+    wire[0] = cmd;
+    length = 1;
+    session();
+    CHECK(sent == 10 && reply[0] == cmd && reply[2] == 4);
+    return reply[6];
+}
+
+static unsigned download_image(const char *version, uint8_t first)
 {
     plc_programmer_t block = {0};
+    block.pgbuf[0] = first;
     length = 0;
     wire[length++] = DBG_CMD_DOWNLOAD;
     memcpy(wire + length, &block, sizeof block);
@@ -236,6 +255,164 @@ static unsigned download_as(const char *version)
     session();
     CHECK(sent == 14 && reply[4] == DBG_CMD_DOWNLOAD_STATUS && reply[6] == 4);
     return reply[10];
+}
+
+static unsigned download_as(const char *version)
+{
+    return download_image(version, 0);
+}
+
+static unsigned scan_count(void)
+{
+    plc_runtime_lock();
+    unsigned count = scans;
+    plc_runtime_unlock();
+    return count;
+}
+
+static void check_retries(void)
+{
+    unsigned prior_starts = starts, prior_stops = stops, prior_scans = scan_count();
+    CHECK(status_reply(DBG_CMD_DOWNLOAD_STATUS) == DOWNLOAD_COMPLETE);
+    /* Polling an unfinished image must leave the stream available for its ID. */
+    plc_programmer_t block = {0};
+    wire[0] = DBG_CMD_DOWNLOAD;
+    memcpy(wire + 1, &block, sizeof block);
+    length = 1 + sizeof block;
+    wire[length++] = DBG_CMD_DOWNLOAD_STATUS;
+    wire[length++] = DBG_CMD_DOWNLOAD_MD5;
+    memcpy(wire + length, id, 32);
+    length += 32;
+    wire[length++] = DBG_CMD_DOWNLOAD_STATUS;
+    wire[length++] = DBG_CMD_DOWNLOAD_STATUS;
+    session();
+    CHECK(sent == 34 && reply[8] == DONWLOAD_NONE &&
+          reply[20] == DOWNLOAD_COMPLETE && reply[30] == DOWNLOAD_COMPLETE);
+    CHECK(download_as(id) == DOWNLOAD_COMPLETE);
+    CHECK(download_image(id, 1) == DOWNLOAD_ERROR);
+    CHECK(status_reply(DBG_CMD_DOWNLOAD_STATUS) == DOWNLOAD_ERROR);
+    CHECK(download_as(id) == DOWNLOAD_COMPLETE);
+    CHECK(plc_state == PLC_STATE_STARTED && plc_curr_app == &candidate);
+    CHECK(starts == prior_starts && stops == prior_stops);
+    for (int i = 0; i < 500 && scan_count() == prior_scans; ++i)
+        pal_sleep_ms(1);
+    CHECK(scan_count() > prior_scans);
+}
+
+/* Exercise the same byte stream and replies as a host sending several files
+ * without reconnecting. Each command has a two-byte acknowledgement. */
+static size_t expected_reply;
+static void packet(uint8_t cmd, const void *data, size_t len)
+{
+    if (length + 1 + len > sizeof wire) abort();
+    wire[length++] = cmd;
+    if (len) memcpy(wire + length, data, len);
+    length += len;
+    expected_reply += 2;
+}
+
+static void file_header(const char *name, int32_t len, uint32_t blocks)
+{
+    plc_tx_fileinfo_t info = { .filelen = len };
+    strcpy((char *)info.filename, name);
+    packet(DBG_CMD_DOWNLOAD_FILE_NAME, &info, sizeof info);
+    packet(DBG_CMD_DOWNLOAD_FILE_NUM, &blocks, sizeof blocks);
+}
+
+static void file_block(uint32_t number, uint8_t value)
+{
+    plc_programmer_t block = { .block = number };
+    memset(block.pgbuf, value, sizeof block.pgbuf);
+    packet(DBG_CMD_DOWNLOAD_FILE_DATA, &block, sizeof block);
+}
+
+static size_t file_end(void)
+{
+    packet(DBG_CMD_DOWNLOAD_FILE_STATUS, NULL, 0);
+    expected_reply += 8;
+    return expected_reply - 4;
+}
+
+static void check_bytes(const char *path, size_t len, unsigned first)
+{
+    FILE *f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (!f) return;
+    for (size_t i = 0; i < len; ++i) {
+        if (fgetc(f) != (int)(first + i / FRM_SIZE)) {
+            CHECK(false);
+            break;
+        }
+    }
+    CHECK(fgetc(f) == EOF && !ferror(f));
+    fclose(f);
+}
+
+static void check_attachments(void)
+{
+    unsigned prior_starts = starts, prior_stops = stops;
+    length = expected_reply = 0;
+    file_header("alpha.bin", 2234, 3);
+    file_block(0, 1);
+    file_block(1, 2);
+    file_block(2, 3);
+    size_t a = file_end();
+    file_header("beta.bin", 50, 1);
+    file_block(0, 4);
+    size_t b = file_end();
+    file_header("gamma.bin", 2048, 2);
+    file_block(1, 5);
+    file_block(2, 6);
+    size_t c = file_end();
+    size_t retry = file_end();
+    session();
+    CHECK(sent == expected_reply && reply[a] == DOWNLOAD_COMPLETE &&
+          reply[b] == DOWNLOAD_COMPLETE && reply[c] == DOWNLOAD_COMPLETE &&
+          reply[retry] == DOWNLOAD_COMPLETE);
+    check_bytes("alpha.bin", 2234, 1);
+    check_bytes("beta.bin", 50, 4);
+    check_bytes("gamma.bin", 2048, 5);
+
+    /* No partial publication on disconnect or a failed transfer. */
+    length = expected_reply = 0;
+    file_header("alpha.bin", 2048, 2);
+    file_block(0, 9);
+    session();
+    check_bytes("alpha.bin", 2234, 1);
+    enum { COUNT_MISMATCH, MISSING, REPEATED, EXCESS, SHORT_WRITE,
+           RENAME_FAILURE, CLOSE_FAILURE, CASE_COUNT };
+    for (int mode = 0; mode < CASE_COUNT; ++mode) {
+        length = expected_reply = 0;
+        file_header("alpha.bin", 2048, mode == COUNT_MISMATCH ? 1 : 2);
+        short_write = mode == SHORT_WRITE ? 2 : 0;
+        fail_rename = mode == RENAME_FAILURE ? 1 : 0;
+        fail_close = mode == CLOSE_FAILURE;
+        file_block(0, 8);
+        if (mode != MISSING) file_block(mode == REPEATED ? 0 : 1, 9);
+        if (mode == EXCESS) file_block(2, 10);
+        a = file_end();
+        session();
+        CHECK(sent == expected_reply && reply[a] == DOWNLOAD_ERROR);
+        CHECK(!short_write && !fail_rename && !fail_close);
+        check_bytes("alpha.bin", 2234, 1);
+    }
+
+    length = expected_reply = 0;
+    file_header("alpha.bin", 1025, 2);
+    file_block(0, 7);
+    file_block(2, 8);
+    a = file_end();
+    file_header("alpha.bin", 0, 0);
+    b = file_end();
+    session();
+    CHECK(sent == expected_reply && reply[a] == DOWNLOAD_ERROR &&
+          reply[b] == DOWNLOAD_COMPLETE);
+    check_bytes("alpha.bin", 0, 0);
+    CHECK(status_reply(DBG_CMD_DOWNLOAD_STATUS) == DOWNLOAD_COMPLETE);
+    CHECK(plc_state == PLC_STATE_STARTED && prior_starts == starts && prior_stops == stops);
+    CHECK(remove("alpha.bin") == 0);
+    CHECK(remove("beta.bin") == 0);
+    CHECK(remove("gamma.bin") == 0);
 }
 
 static void *scanner(void *unused)
@@ -283,7 +460,7 @@ int main(void)
     char filename[40], current[33];
     const char *paths[] = { "lasttransferedPLC.md5", "lasttransferedPLC.md5.tmp",
         "tmp.bin", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test",
-        "0123456789abcdef0123456789abcdef.test" };
+        "0123456789abcdef0123456789abcdef.test", "alpha.bin", "beta.bin", "gamma.bin" };
     for (unsigned j = 0; j < sizeof paths / sizeof paths[0]; ++j) {
         FILE *exists = fopen(paths[j], "rb");
         if (exists) { fclose(exists); return 2; }
@@ -315,6 +492,7 @@ int main(void)
     plc_runtime_cycle();
     CHECK(plc_state == PLC_STATE_STOPED);
     if (pal_thread_create(&owner, scanner, NULL, 0, 0)) return 2;
+    CHECK(status_reply(DBG_CMD_DOWNLOAD_STATUS) == DONWLOAD_NONE);
     CHECK(command(DBG_CMD_START) == PLC_STATE_STOPED);
     CHECK(diag & PLC_DIAG_ERR_APP_CRIT);
     fail_start = 0;
@@ -374,6 +552,8 @@ int main(void)
     CHECK(command(DBG_CMD_START) == PLC_STATE_STARTED);
     arm(BREAKPOINT);
     CHECK(download_as(id) == DOWNLOAD_COMPLETE);
+    check_retries();
+    check_attachments();
     CHECK(command(DBG_CMD_STOP) == PLC_STATE_STOPED);
     CHECK(old_closes == 1 && !premature && !timed_out);
     CHECK(plc_runtime_stats().period_us == PLC_CONTROL_US);
@@ -381,7 +561,8 @@ int main(void)
     get_last_md5(current);
     CHECK(!strcmp(current, id));
     get_so_file(filename);
-    CHECK(download_as(id) == DOWNLOAD_ERROR); /* An active path cannot be overwritten. */
+    CHECK(download_as(id) == DOWNLOAD_COMPLETE); /* Identical replay, no replacement. */
+    CHECK(plc_state == PLC_STATE_STOPED);
     get_last_md5(current);
     CHECK(!strcmp(current, id) && candidate_closes == 11);
     CHECK(plc_curr_app == &candidate && PLC_APP == &candidate);
