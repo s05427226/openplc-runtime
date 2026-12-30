@@ -1,7 +1,7 @@
 #include <plc/ib/ib_iom.h>
 #include <plc/ib/ib_slave.h>
 
-#include <plc/plc_abi.h>
+#include "io_fixture.h"
 #include <plc/pal/pal.h>
 
 #include <stdio.h>
@@ -15,65 +15,19 @@
  * driving the exchange, the IO module answering - without any hardware.
  */
 
-#define IB_TEST_NODE_CPU  1u
 #define IB_TEST_NODE_IO   2u
 
-static int failures = 0;
-
-#define CHECK(cond)                                                   \
-    do {                                                              \
-        if (!(cond)) {                                                \
-            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
-            failures++;                                               \
-        }                                                             \
-    } while (0)
-
-/*---------------------------------------------------------------------------*/
-/* A minimal PLC application: %IB0 (input) and %QB0 (output), both bits       */
-/*---------------------------------------------------------------------------*/
-
-static IEC_BOOL var_in;
-static IEC_BOOL var_out;
-
-static uint32_t          a_data[2] = { 0u, 0u };
-static plc_loc_dsc_t     loc_in;
-static plc_loc_dsc_t     loc_out;
-static const plc_loc_dsc_t *l_tab[2];
-static uint32_t          w_tab[2] = { 0u, 0u };
-static plc_app_abi_t     fake_app;
-
-static void ib_test_setup_app(void)
-{
-    memset(&loc_in, 0, sizeof(loc_in));
-    loc_in.v_buf  = &var_in;
-    loc_in.v_type = PLC_LT_I;
-    loc_in.v_size = PLC_LSZ_X;
-    loc_in.a_size = 1;
-    loc_in.a_data = a_data;
-    loc_in.proto  = 0;
-
-    memset(&loc_out, 0, sizeof(loc_out));
-    loc_out.v_buf  = &var_out;
-    loc_out.v_type = PLC_LT_Q;
-    loc_out.v_size = PLC_LSZ_X;
-    loc_out.a_size = 1;
-    loc_out.a_data = a_data;
-    loc_out.proto  = 0;
-
-    l_tab[0] = &loc_in;
-    l_tab[1] = &loc_out;
-
-    memset(&fake_app, 0, sizeof(fake_app));
-    fake_app.l_tab = l_tab;
-    fake_app.w_tab = w_tab;
-    fake_app.l_sz  = 2;
-
-    PLC_APP = &fake_app;
-}
-
-/*---------------------------------------------------------------------------*/
-/* Slave side: a pretend IO module                                            */
-/*---------------------------------------------------------------------------*/
+static IEC_BOOL in0, in2, out0, out2;
+static uint8_t wide_in[8], wide_out[8] = { 0x31, 0x42, 0x53, 0x64, 0x75, 0x86, 0x97, 0xa8 };
+static const uint32_t addr[] = { 0, 2, 3 };
+static plc_loc_dsc_t loc[] = {
+    { &in2,  PLC_LT_I, PLC_LSZ_X, 1, addr + 1, IB_IOM_PROTO },
+    { &in0,  PLC_LT_I, PLC_LSZ_X, 1, addr,     IB_IOM_PROTO },
+    { &out2, PLC_LT_Q, PLC_LSZ_X, 1, addr + 1, IB_IOM_PROTO },
+    { &out0, PLC_LT_Q, PLC_LSZ_X, 1, addr,     IB_IOM_PROTO },
+    { wide_in, PLC_LT_I, PLC_LSZ_L, 1, addr + 2, IB_IOM_PROTO },
+    { wide_out, PLC_LT_Q, PLC_LSZ_L, 1, addr + 2, IB_IOM_PROTO }
+};
 
 static uint8_t slave_in[IB_SLAVE_INPUT_SZ];
 static uint8_t slave_out[IB_SLAVE_OUTPUT_SZ];
@@ -98,12 +52,21 @@ static void test_image_exchange(void)
 
     /* The IO module publishes its inputs. */
     memset(slave_in, 0, sizeof(slave_in));
+    memcpy(slave_in + 24, wide_out, sizeof wide_out);
     slave_in[0] = 0x01u;                  /* %IB0.0 is set                 */
     ib_slave_set_input(slave_in, sizeof(slave_in));
 
     /* The CPU side driver starts and waits for the first exchange. */
-    ib_iom_init();
-    CHECK(ib_iom_test_hw());
+    plc_iom_init();
+    uint32_t index = IB_IOM_OUTPUT_SZ / sizeof(IEC_LWORD);
+    plc_loc_dsc_t edge = { wide_out, PLC_LT_Q, PLC_LSZ_L, 1, &index, IB_IOM_PROTO };
+    EXPECT(!map_locations(&edge, 1));
+    --index;
+    EXPECT(map_locations(&edge, 1));
+    index = UINT32_MAX;
+    EXPECT(!map_locations(&edge, 1));
+    EXPECT(map_locations(loc, sizeof loc / sizeof loc[0]));
+    EXPECT(ib_iom_test_hw());
 
     /* Let a few cycles run. */
     for (waited = 0; waited < 600u; waited += 10) {
@@ -115,74 +78,68 @@ static void test_image_exchange(void)
     }
 
     ib_iom_stat(&st);
-    CHECK(st.link_up);
-    CHECK(st.exchanges >= 3u);
-    CHECK(st.timeouts == 0u);
-    CHECK(st.errors == 0u);
+    EXPECT(st.link_up);
+    EXPECT(st.exchanges >= 3u);
+    EXPECT(st.timeouts == 0u);
+    EXPECT(st.errors == 0u);
 
     /* The CPU must see the IO module's input bit. */
-    var_in = 0;
-    ib_iom_get(0);
-    CHECK(var_in == 1);
+    in0 = 0;
+    plc_iom_get();
+    EXPECT(in0 == 1 && in2 == 0);
+    EXPECT(memcmp(wide_in, wide_out, sizeof wide_in) == 0);
 
     /* What the CPU writes must reach the IO module. */
-    var_out = 1;
-    ib_iom_set(1);
+    out0 = 1;
+    plc_iom_set();
 
     for (waited = 0; waited < 200u; waited += 10) {
         ib_slave_get_output(slave_out, sizeof(slave_out));
-        if ((slave_out[0] & 0x01u) != 0u) {
+        if (slave_out[0] == 1 && memcmp(slave_out + 24, wide_out, sizeof wide_out) == 0) {
             break;
         }
         pal_sleep_ms(10);
     }
     ib_slave_get_output(slave_out, sizeof(slave_out));
-    CHECK((slave_out[0] & 0x01u) == 0x01u);
 
     /* And back the other way. */
-    slave_in[0] = 0x00u;
+    EXPECT(slave_out[0] == 1);
+    EXPECT(memcmp(slave_out + 24, wide_out, sizeof wide_out) == 0);
+    out0 = 0;
+    out2 = 1;
+    plc_iom_set();
+    slave_in[0] = 0x04u;
     ib_slave_set_input(slave_in, sizeof(slave_in));
     for (waited = 0; waited < 200u; waited += 10) {
-        var_in = 1;
-        ib_iom_get(0);
-        if (var_in == 0) {
+        in0 = 1;
+        plc_iom_get();
+        ib_slave_get_output(slave_out, sizeof slave_out);
+        if (in0 == 0 && in2 == 1 && slave_out[0] == 4) {
             break;
         }
         pal_sleep_ms(10);
     }
-    var_in = 1;
-    ib_iom_get(0);
-    CHECK(var_in == 0);
-}
-
-static void test_disabled_driver_is_inert(void)
-{
-    /* With IB_IOM_ENABLED the driver is live; the inert path is covered by
-     * the default build. Here we only check that the vtable never faults
-     * when called repeatedly. */
-    var_out = 1;
-    ib_iom_set(1);
-    var_in = 0;
-    ib_iom_get(0);
-    CHECK(true);
+    in0 = 1;
+    plc_iom_get();
+    EXPECT(in0 == 0 && in2 == 1);
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(slave_out[0] == 4);
 }
 
 int main(void)
 {
-    ib_test_setup_app();
 
     /* The IO module comes up first and takes the first bus endpoint. */
-    CHECK(ib_slave_init(NULL, IB_TEST_NODE_IO) == IB_OK);
+    EXPECT(ib_slave_init(NULL, IB_TEST_NODE_IO) == IB_OK);
     ib_slave_set_cmd_handler(slave_on_cmd, NULL);
-    CHECK(ib_slave_start() == IB_OK);
+    EXPECT(ib_slave_start() == IB_OK);
 
     test_image_exchange();
-    test_disabled_driver_is_inert();
 
     ib_slave_stop();
 
     if (failures != 0) {
-        printf("%d check(s) failed\n", failures);
+        printf("%u check(s) failed\n", failures);
         return 1;
     }
     printf("all PLCIB integration tests passed\n");
