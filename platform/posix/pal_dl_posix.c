@@ -1,6 +1,7 @@
 #include <plc/pal/pal_dl.h>
 
 #include <dlfcn.h>
+#include <stddef.h>
 
 int pal_dl_open(pal_dl_t *lib, const char *filename)
 {

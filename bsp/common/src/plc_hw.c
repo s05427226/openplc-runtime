@@ -16,10 +16,6 @@
 #include <plc/plc_iom.h>
 #include <hw_dio.h>
 
-uint8_t *g_u8_input_data;
-uint8_t *g_u8_output_data;
-uint8_t *g_u8_memory_data;
-
 /*****************************************************************************/
 /* Jumper related stuff. */
 

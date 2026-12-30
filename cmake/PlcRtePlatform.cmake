@@ -99,7 +99,7 @@ IF(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 
 ENDIF()
 
 # Generated configuration header (config/ -> build dir)
-SET(PLC_RTE_GEN_INCLUDE_DIR ${CMAKE_CINARY_DIR}/gen/include)
+SET(PLC_RTE_GEN_INCLUDE_DIR ${CMAKE_BINARY_DIR}/gen/include)
 
 # Convenience function used by every module: default warning set + C99.
 FUNCTION(PLC_RTE_APPLY_DEFAULT_FLAGS target)
