@@ -43,7 +43,7 @@ static int ib_can_sc_open(ib_can_if_t *can, const char *device, uint32_t bitrate
 
     (void)bitrate;                       /* configured with ip link       */
 
-    if ((can == NULL) || (device == NULL)) {
+    if (!can || can->ctx || !device || strlen(device) >= IFNAMSIZ) {
         return IB_EARG;
     }
 

@@ -155,7 +155,7 @@ static void test_image_exchange(void)
 static void check_drain(void)
 {
     ib_iom_stat_t before, after;
-    ib_slave_stop();
+    EXPECT(ib_slave_stop() == IB_OK);
     uint64_t start = pal_time_ms();
     do {
         pal_sleep_ms(2);
@@ -179,7 +179,9 @@ int main(void)
 {
 
     /* The IO module comes up first and takes the first bus endpoint. */
-    EXPECT(ib_slave_init(NULL, IB_TEST_NODE_IO) == IB_OK);
+    ib_can_if_t *peer = ib_can_loopback_if();
+    if (!peer || ib_slave_init(peer, IB_TEST_NODE_IO) != IB_OK)
+        return 1;
     ib_slave_set_cmd_handler(slave_on_cmd, NULL);
     plc_iom_init();
     EXPECT(ib_slave_start() == IB_OK);
@@ -193,6 +195,9 @@ int main(void)
     EXPECT(plc_iom_get());
     check_drain();
     EXPECT(ib_iom_shutdown());
+    EXPECT(ib_slave_shutdown() == IB_OK);
+    EXPECT(peer->ctx != NULL);
+    peer->close(peer);
 
     if (failures != 0) {
         printf("%u check(s) failed\n", failures);

@@ -156,7 +156,8 @@ ib_can_if_t *ib_can_loopback_if(void)
 
     if (!ib_lb_ready) {
         memset(&ib_lb_channel, 0, sizeof(ib_lb_channel));
-        pal_mutex_init(&ib_lb_channel.lock);
+        if (pal_mutex_init(&ib_lb_channel.lock) != PAL_OK)
+            return NULL;
         for (i = 0; i < IB_LB_MAX_EP; i++) {
             ib_lb_if[i].name  = "can-loopback";
             ib_lb_if[i].open  = ib_lb_open;

@@ -117,7 +117,8 @@ void ib_iom_init(void)
     if (!IB_IOM_ENABLED || initialized || pal_mutex_init(&lock) != PAL_OK)
         return;
     can_if = ib_can_default_if();
-    if (!can_if || can_if->open(can_if, IB_IOM_CAN_DEVICE, IB_IOM_CAN_BITRATE) < 0)
+    if (!can_if || !can_if->open || !can_if->close || !can_if->send || !can_if->recv ||
+        can_if->open(can_if, IB_IOM_CAN_DEVICE, IB_IOM_CAN_BITRATE) < 0)
         goto fail;
     if (ib_can_tp_init(&can_tp, can_if, IB_IOM_NODE, IB_IOM_PEER) != IB_OK ||
         ib_can_tp_transport(&transport, &can_tp) != IB_OK ||
@@ -146,14 +147,14 @@ bool ib_iom_test_hw(void)
         return !IB_IOM_ENABLED;
     pal_mutex_lock(&lock);
     expire();
-    bool ok = !active || stats.link_up;
+    bool ok = !exiting && (!active || stats.link_up);
     pal_mutex_unlock(&lock);
     return ok;
 }
 
 void ib_iom_start(void)
 {
-    if (!initialized)
+    if (!initialized || exiting)
         return;
     bool mapped = false;
     has_outputs = false;

@@ -25,7 +25,7 @@ static int ib_can_rt_open(ib_can_if_t *can, const char *device, uint32_t bitrate
     ib_can_rt_ctx_t *ctx;
     rt_device_t      dev;
 
-    if ((can == NULL) || (device == NULL)) {
+    if (!can || can->ctx || !device) {
         return IB_EARG;
     }
 

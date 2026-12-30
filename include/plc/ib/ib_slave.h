@@ -53,16 +53,20 @@ extern "C" {
 /* Command handler, invoked for IB_MSG_CMD. */
 typedef void (*ib_slave_cmd_fn)(uint8_t cmd, uint8_t arg, void *ctx);
 
-/*
- * Bring the module up. can may be NULL to use the platform default backend
- * (see ib_can_default_if): SocketCAN on linux, the RT-Thread CAN device on
- * rt-thread, the in memory channel elsewhere. Returns IB_OK on success.
- */
+/* One owner serializes init/start/stop/shutdown outside callbacks. Pass an
+ * already-open CAN interface to borrow it until shutdown. NULL selects an
+ * owned backend with the defaults above. Never share it with another bus.
+ * Finish external image access before shutdown or a new initialization. */
 int ib_slave_init(ib_can_if_t *can, uint8_t node);
+/* Open the platform backend once using these settings. */
+int ib_slave_init_device(const char *device, uint32_t bitrate, uint8_t node);
 
-/* Start / stop the bus task. */
-int  ib_slave_start(void);
-void ib_slave_stop(void);
+/* A failed thread creation releases the initialization. Stop waits for
+ * callbacks and retains the bus for restart. Shutdown also releases the
+ * bus, owned interface and mutex. Retry a failed join before reuse. */
+int ib_slave_start(void);
+int ib_slave_stop(void);
+int ib_slave_shutdown(void);
 
 /* Publish the input image the CPU will read. */
 void ib_slave_set_input(const uint8_t *buf, uint16_t len);
@@ -70,7 +74,7 @@ void ib_slave_set_input(const uint8_t *buf, uint16_t len);
 /* Read the output image the CPU wrote. */
 void ib_slave_get_output(uint8_t *buf, uint16_t len);
 
-/* Register the command handler. */
+/* Register after init. Keep the context alive until stop returns IB_OK. */
 void ib_slave_set_cmd_handler(ib_slave_cmd_fn fn, void *ctx);
 
 /* Firmware version reported in the heartbeat. */

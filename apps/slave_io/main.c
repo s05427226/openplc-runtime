@@ -2,6 +2,9 @@
 
 #include <plc/pal/pal.h>
 
+#if !defined(PLC_PLATFORM_rtthread) && !defined(PLC_PLATFORM_baremetal)
+#include <signal.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,9 +32,19 @@
  */
 
 #define APP_DEFAULT_NODE    2
-#define APP_DEFAULT_BITRATE 250000
+#define APP_DEFAULT_BITRATE IB_IOM_CAN_BITRATE
 
+#if !defined(PLC_PLATFORM_rtthread) && !defined(PLC_PLATFORM_baremetal)
+static volatile sig_atomic_t app_run = 1;
+
+static void request_stop(int sig)
+{
+    (void)sig;
+    app_run = 0;
+}
+#else
 static volatile bool app_run = true;
+#endif
 
 /*---------------------------------------------------------------------------*/
 /* The module's own hardware - replace these two                              */
@@ -117,15 +130,14 @@ static void usage(const char *prog)
     printf("usage: %s [--node N] [--device DEV] [--bitrate RATE]\n", prog);
     printf("  --node     this module's node id (default %d)\n", APP_DEFAULT_NODE);
     printf("  --device   CAN controller (default: platform backend)\n");
-    printf("  --bitrate  CAN bitrate (default %d)\n", APP_DEFAULT_BITRATE);
+    printf("  --bitrate  CAN bitrate (default %u)\n", (unsigned)APP_DEFAULT_BITRATE);
 }
 
 int main(int argc, char **argv)
 {
     uint8_t          node = APP_DEFAULT_NODE;
-    const char      *device = NULL;
-    uint32_t         bitrate = APP_DEFAULT_BITRATE;
-    ib_can_if_t     *can = NULL;
+    const char *device = IB_IOM_CAN_DEVICE;
+    uint32_t bitrate = APP_DEFAULT_BITRATE;
     uint8_t          in[IB_SLAVE_INPUT_SZ];
     uint8_t          out[IB_SLAVE_OUTPUT_SZ];
     int              i;
@@ -152,17 +164,14 @@ int main(int argc, char **argv)
 
     printf("[io] node %u, starting\n", (unsigned)node);
 
-    if (device != NULL) {
-        can = ib_can_default_if();
-        if ((can == NULL) || (can->open(can, device, bitrate) < 0)) {
-            printf("[io] cannot open %s at %u bit/s\n", device,
-                   (unsigned)bitrate);
-            return 1;
-        }
-    }
+#if !defined(PLC_PLATFORM_rtthread) && !defined(PLC_PLATFORM_baremetal)
+    if (signal(SIGINT, request_stop) == SIG_ERR ||
+        signal(SIGTERM, request_stop) == SIG_ERR)
+        return 1;
+#endif
 
-    if (ib_slave_init(can, node) != IB_OK) {
-        printf("[io] bus init failed\n");
+    if (ib_slave_init_device(device, bitrate, node) != IB_OK) {
+        printf("[io] bus init failed on %s at %u\n", device, (unsigned)bitrate);
         return 1;
     }
     ib_slave_set_cmd_handler(app_on_cmd, NULL);
@@ -190,7 +199,10 @@ int main(int argc, char **argv)
         pal_sleep_ms(10);
     }
 
-    ib_slave_stop();
+    if (ib_slave_shutdown() != IB_OK) {
+        printf("[io] bus shutdown failed\n");
+        return 1;
+    }
     printf("[io] stopped\n");
     return 0;
 }

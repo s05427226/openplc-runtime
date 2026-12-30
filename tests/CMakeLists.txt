@@ -80,3 +80,16 @@ TARGET_COMPILE_DEFINITIONS(test_static_loader PRIVATE PLC_STATIC_APPS=1)
 TARGET_INCLUDE_DIRECTORIES(test_static_loader PRIVATE
     ${PROJECT_SOURCE_DIR}/core/include ${PROJECT_SOURCE_DIR}/platform/include)
 ADD_TEST(NAME static_loader COMMAND test_static_loader)
+
+# Keep fault injection local to this copy of the slave. Calls that succeed
+# still create and join native PAL threads.
+ADD_LIBRARY(slave_fixture OBJECT ${PROJECT_SOURCE_DIR}/modules/ib/src/ib_slave.c)
+TARGET_INCLUDE_DIRECTORIES(slave_fixture PRIVATE ${PROJECT_SOURCE_DIR}/platform/include)
+TARGET_COMPILE_DEFINITIONS(slave_fixture PRIVATE
+    pal_mutex_init=slave_mutex_init pal_mutex_destroy=slave_mutex_destroy
+    pal_thread_create=slave_thread_create pal_thread_join=slave_thread_join)
+ADD_EXECUTABLE(test_slave unit/test_slave.c $<TARGET_OBJECTS:slave_fixture>
+    ${PROJECT_SOURCE_DIR}/modules/ib/src/ib_msg.c)
+TARGET_LINK_LIBRARIES(test_slave PRIVATE plc_pal)
+ADD_TEST(NAME slave COMMAND test_slave)
+SET_TESTS_PROPERTIES(slave PROPERTIES TIMEOUT 15)

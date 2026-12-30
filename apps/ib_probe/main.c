@@ -45,19 +45,23 @@ static int probe_connect(const char *device, uint32_t bitrate,
     }
     if (ib_can_tp_init(&probe_can, can, node, peer) != IB_OK) {
         printf("transport init failed\n");
-        return -1;
+        goto close;
     }
     if (ib_can_tp_transport(&probe_tp, &probe_can) != IB_OK) {
         printf("transport adapter failed\n");
-        return -1;
+        goto close;
     }
     if (ib_bus_init(&probe_bus, &probe_tp, node) != IB_OK) {
         printf("bus init failed\n");
-        return -1;
+        goto close;
     }
     probe_bus.retries     = 2;
     probe_bus.ack_timeout = 200;
     return 0;
+
+close:
+    can->close(can);
+    return -1;
 }
 
 /* Ask the module for its input image, print the first bytes. */
@@ -184,6 +188,7 @@ int main(int argc, char **argv)
            probe_bus.crc_err, probe_bus.retx);
 
     ib_bus_close(&probe_bus);
+    probe_can.can->close(probe_can.can);
 
     if (rc != 0) {
         printf("[probe] FAILED\n");

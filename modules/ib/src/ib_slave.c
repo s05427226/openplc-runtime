@@ -16,6 +16,7 @@ static ib_bus_t        ib_slave_bus;
 static ib_can_tp_t     ib_slave_can;
 static ib_transport_t  ib_slave_tp;
 static ib_can_if_t    *ib_slave_can_if;
+static bool owns_can;
 
 static pal_mutex_t     ib_slave_lock;
 static uint8_t         ib_slave_img_in[IB_SLAVE_INPUT_SZ];
@@ -42,9 +43,12 @@ static int ib_slave_handler(void *ctx, const ib_pkt_t *pkt)
         ib_msg_cmd_t c;
 
         if (ib_msg_unpack_cmd(pkt->payload, pkt->len, &c) == IB_OK) {
-            if (ib_slave_cmd != NULL) {
-                ib_slave_cmd(c.cmd, c.arg, ib_slave_cmd_ctx);
-            }
+            pal_mutex_lock(&ib_slave_lock);
+            ib_slave_cmd_fn handler = ib_slave_cmd;
+            void *arg = ib_slave_cmd_ctx;
+            pal_mutex_unlock(&ib_slave_lock);
+            if (handler)
+                handler(c.cmd, c.arg, arg);
         }
         return 0;
     }
@@ -107,8 +111,10 @@ static void ib_slave_heartbeat(void)
 
     hb.uptime_ms = (uint32_t)pal_time_ms();
     hb.state     = IB_STATE_RUN;
-    hb.fw_major  = ib_slave_fw[0];
-    hb.fw_minor  = ib_slave_fw[1];
+    pal_mutex_lock(&ib_slave_lock);
+    hb.fw_major = ib_slave_fw[0];
+    hb.fw_minor = ib_slave_fw[1];
+    pal_mutex_unlock(&ib_slave_lock);
 
     memset(&pkt, 0, sizeof(pkt));
     pkt.dst  = IB_SLAVE_PEER;
@@ -142,7 +148,7 @@ static void *ib_slave_task(void *arg)
     while (slave_running()) {
         (void)ib_bus_poll(&ib_slave_bus, 10);
 
-        if (pal_time_ms() >= next_hb) {
+        if (slave_running() && pal_time_ms() >= next_hb) {
             ib_slave_heartbeat();
             next_hb = pal_time_ms() + IB_SLAVE_HEARTBEAT_MS;
         }
@@ -154,68 +160,107 @@ static void *ib_slave_task(void *arg)
 /* Public API                                                                 */
 /*---------------------------------------------------------------------------*/
 
+static int slave_init(ib_can_if_t *borrowed, const char *device,
+                      uint32_t bitrate, uint8_t node)
+{
+    if (ib_slave_can_if || node >= IB_NODE_BCAST || (!borrowed && !device))
+        return IB_EARG;
+    if (pal_mutex_init(&ib_slave_lock) != PAL_OK)
+        return IB_EIO;
+
+    ib_can_if_t *can = borrowed ? borrowed : ib_can_default_if();
+    if (!can || !can->send || !can->recv)
+        goto fail;
+    if (!borrowed && (!can->open || !can->close ||
+                      can->open(can, device, bitrate) < 0))
+        goto fail;
+
+    if (ib_can_tp_init(&ib_slave_can, can, node, IB_SLAVE_PEER) != IB_OK ||
+        ib_can_tp_transport(&ib_slave_tp, &ib_slave_can) != IB_OK ||
+        ib_bus_init(&ib_slave_bus, &ib_slave_tp, node) != IB_OK)
+        goto close;
+    if (ib_bus_set_handler(&ib_slave_bus, ib_slave_handler, NULL) != IB_OK) {
+        ib_bus_close(&ib_slave_bus);
+        goto close;
+    }
+
+    ib_slave_bus.retries = 1;
+    ib_slave_bus.ack_timeout = 100;
+    memset(ib_slave_img_in, 0, sizeof ib_slave_img_in);
+    memset(ib_slave_img_out, 0, sizeof ib_slave_img_out);
+    ib_slave_can_if = can;
+    owns_can = !borrowed;
+    return IB_OK;
+
+close:
+    if (!borrowed)
+        can->close(can);
+fail:
+    pal_mutex_destroy(&ib_slave_lock);
+    return IB_EIO;
+}
+
 int ib_slave_init(ib_can_if_t *can, uint8_t node)
 {
-    if (pal_mutex_init(&ib_slave_lock) != PAL_OK) {
-        return IB_EIO;
-    }
+    return slave_init(can, IB_IOM_CAN_DEVICE, IB_IOM_CAN_BITRATE, node);
+}
 
-    ib_slave_can_if = (can != NULL) ? can : ib_can_default_if();
-    if (ib_slave_can_if == NULL) {
-        return IB_EIO;
-    }
-    (void)ib_slave_can_if->open(ib_slave_can_if, IB_IOM_CAN_DEVICE,
-                                IB_IOM_CAN_BITRATE);
-
-    if (ib_can_tp_init(&ib_slave_can, ib_slave_can_if, node,
-                       IB_SLAVE_PEER) != IB_OK) {
-        return IB_EIO;
-    }
-    (void)ib_can_tp_transport(&ib_slave_tp, &ib_slave_can);
-
-    if (ib_bus_init(&ib_slave_bus, &ib_slave_tp, node) != IB_OK) {
-        return IB_EIO;
-    }
-
-    /* ib_bus_init() resets the structure, so tune it afterwards - the same
-     * order as the master side in ib_iom_init(). */
-    ib_slave_bus.retries     = 1;
-    ib_slave_bus.ack_timeout = 100;
-
-    (void)ib_bus_set_handler(&ib_slave_bus, ib_slave_handler, NULL);
-
-    return IB_OK;
+int ib_slave_init_device(const char *device, uint32_t bitrate, uint8_t node)
+{
+    return slave_init(NULL, device, bitrate, node);
 }
 
 int ib_slave_start(void)
 {
-    if (ib_slave_up) {
-        return IB_OK;
-    }
+    if (!ib_slave_can_if)
+        return IB_EARG;
+    if (ib_slave_up)
+        return slave_running() ? IB_OK : IB_EIO;
 
     slave_set_running(true);
     if (pal_thread_create(&ib_slave_thread, ib_slave_task, NULL,
                           PAL_THREAD_STACK_DEFAULT, 0) != PAL_OK) {
         slave_set_running(false);
+        ib_slave_shutdown();
         return IB_EIO;
     }
     ib_slave_up = true;
     return IB_OK;
 }
 
-void ib_slave_stop(void)
+int ib_slave_stop(void)
 {
-    if (!ib_slave_up) {
-        return;
-    }
+    if (!ib_slave_up)
+        return IB_OK;
+
     slave_set_running(false);
-    pal_thread_join(&ib_slave_thread);
+    if (pal_thread_join(&ib_slave_thread) != PAL_OK)
+        return IB_EIO;
     ib_slave_up = false;
+    return IB_OK;
+}
+
+int ib_slave_shutdown(void)
+{
+    if (!ib_slave_can_if)
+        return IB_OK;
+    if (ib_slave_stop() != IB_OK)
+        return IB_EIO;
+    ib_bus_close(&ib_slave_bus);
+    if (owns_can)
+        ib_slave_can_if->close(ib_slave_can_if);
+    ib_slave_can_if = NULL;
+    ib_slave_cmd = NULL;
+    ib_slave_cmd_ctx = NULL;
+    ib_slave_fw[0] = 1;
+    ib_slave_fw[1] = 0;
+    pal_mutex_destroy(&ib_slave_lock);
+    return IB_OK;
 }
 
 void ib_slave_set_input(const uint8_t *buf, uint16_t len)
 {
-    if ((buf == NULL) || (len > IB_SLAVE_INPUT_SZ)) {
+    if (!ib_slave_can_if || !buf || len > IB_SLAVE_INPUT_SZ) {
         return;
     }
     pal_mutex_lock(&ib_slave_lock);
@@ -225,7 +270,7 @@ void ib_slave_set_input(const uint8_t *buf, uint16_t len)
 
 void ib_slave_get_output(uint8_t *buf, uint16_t len)
 {
-    if ((buf == NULL) || (len > IB_SLAVE_OUTPUT_SZ)) {
+    if (!ib_slave_can_if || !buf || len > IB_SLAVE_OUTPUT_SZ) {
         return;
     }
     pal_mutex_lock(&ib_slave_lock);
@@ -235,12 +280,20 @@ void ib_slave_get_output(uint8_t *buf, uint16_t len)
 
 void ib_slave_set_cmd_handler(ib_slave_cmd_fn fn, void *ctx)
 {
-    ib_slave_cmd     = fn;
+    if (!ib_slave_can_if)
+        return;
+    pal_mutex_lock(&ib_slave_lock);
+    ib_slave_cmd = fn;
     ib_slave_cmd_ctx = ctx;
+    pal_mutex_unlock(&ib_slave_lock);
 }
 
 void ib_slave_set_version(uint8_t major, uint8_t minor)
 {
+    if (!ib_slave_can_if)
+        return;
+    pal_mutex_lock(&ib_slave_lock);
     ib_slave_fw[0] = major;
     ib_slave_fw[1] = minor;
+    pal_mutex_unlock(&ib_slave_lock);
 }
