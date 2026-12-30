@@ -57,7 +57,6 @@ static void test_image_exchange(void)
     ib_slave_set_input(slave_in, sizeof(slave_in));
 
     /* The CPU side driver starts and waits for the first exchange. */
-    plc_iom_init();
     uint32_t index = IB_IOM_OUTPUT_SZ / sizeof(IEC_LWORD);
     plc_loc_dsc_t edge = { wide_out, PLC_LT_Q, PLC_LSZ_L, 1, &index, IB_IOM_PROTO };
     EXPECT(!map_locations(&edge, 1));
@@ -67,6 +66,10 @@ static void test_image_exchange(void)
     EXPECT(!map_locations(&edge, 1));
     EXPECT(map_locations(loc, sizeof loc / sizeof loc[0]));
     EXPECT(ib_iom_test_hw());
+    pal_sleep_ms(60);
+    ib_iom_stat(&st);
+    EXPECT(st.exchanges == 0 && !st.link_up);
+    EXPECT(plc_iom_start());
 
     /* Let a few cycles run. */
     for (waited = 0; waited < 600u; waited += 10) {
@@ -124,6 +127,27 @@ static void test_image_exchange(void)
     EXPECT(in0 == 0 && in2 == 1);
     ib_slave_get_output(slave_out, sizeof slave_out);
     EXPECT(slave_out[0] == 4);
+
+    plc_iom_stop();
+    ib_iom_stat(&st);
+    uint32_t stopped = st.exchanges;
+    EXPECT(!st.link_up);
+    pal_sleep_ms(90);
+    ib_iom_stat(&st);
+    EXPECT(st.exchanges == stopped);
+    EXPECT(!plc_iom_get() && in2 == 1);
+    out0 = 1;
+    out2 = 0;
+    EXPECT(!plc_iom_set());
+    plc_iom_start();
+    pal_sleep_ms(60);
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(slave_out[0] == 4);
+    EXPECT(plc_iom_set());
+    pal_sleep_ms(70);
+    ib_slave_get_output(slave_out, sizeof slave_out);
+    EXPECT(slave_out[0] == 1);
+    plc_iom_stop();
 }
 
 int main(void)
@@ -132,10 +156,18 @@ int main(void)
     /* The IO module comes up first and takes the first bus endpoint. */
     EXPECT(ib_slave_init(NULL, IB_TEST_NODE_IO) == IB_OK);
     ib_slave_set_cmd_handler(slave_on_cmd, NULL);
+    plc_iom_init();
     EXPECT(ib_slave_start() == IB_OK);
 
     test_image_exchange();
 
+    EXPECT(ib_iom_shutdown());
+    EXPECT(ib_iom_shutdown());
+    ib_iom_init();
+    EXPECT(plc_iom_start());
+    EXPECT(plc_iom_get());
+    plc_iom_stop();
+    EXPECT(ib_iom_shutdown());
     ib_slave_stop();
 
     if (failures != 0) {

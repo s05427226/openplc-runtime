@@ -83,7 +83,12 @@ extern void     ib_iom_end    (uint16_t lid);
 extern uint32_t ib_iom_sched  (uint16_t lid, uint32_t tick);
 extern void     ib_iom_start  (void);
 extern void     ib_iom_poll   (uint32_t tick);
+/* Stop drains in-flight work without sending a final value. Shutdown also
+ * joins the worker and closes the bus, and requires exclusive lifecycle access. */
 extern void     ib_iom_stop   (void);
+bool ib_iom_shutdown(void);
+void ib_iom_latch(void);
+bool ib_iom_publish(void);
 extern uint32_t ib_iom_weigth (uint16_t lid);
 extern uint32_t ib_iom_get    (uint16_t lid);
 extern uint32_t ib_iom_set    (uint16_t lid);

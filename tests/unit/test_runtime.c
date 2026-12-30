@@ -3,7 +3,7 @@
 #include <plc/pal/pal.h>
 #include <plc/plc_dbg.h>
 #include <plc/plc_diag.h>
-#include <plc/ib/ib_can.h>
+#include <plc/ib/ib_iom.h>
 #include <plc/plc_break.h>
 #include <plc_app_default.h>
 #include <plc_file.h>
@@ -153,14 +153,12 @@ void pal_dl_close(pal_dl_t *lib)
 }
 const char *pal_dl_error(void) { return "mock"; }
 
-const char *pal_lib_ext(void) { return ".test"; }
-int pal_remove(const char *path) { return remove(path); }
-int pal_rename(const char *from, const char *to)
+const char *runtime_lib_ext(void) { return ".test"; }
+int runtime_rename(const char *from, const char *to)
 {
     if (fail_rename && --fail_rename == 0) return PAL_FAIL;
-    return rename(from, to);
+    return pal_rename(from, to);
 }
-int pal_ftruncate(FILE *file, long len) { return PAL_FAIL; }
 size_t runtime_fwrite(const void *ptr, size_t size, size_t n, FILE *f)
 {
     if (short_write && --short_write == 0) return 0;
@@ -341,7 +339,14 @@ int main(void)
     rejected();
     fail_rename = 2;
     rejected();
-    CHECK(candidate_closes == 10);
+    /* A running replacement cannot commit if its remote peer is absent. */
+    CHECK(command(DBG_CMD_START) == PLC_STATE_STARTED);
+    invalid.proto = IB_IOM_PROTO;
+    bad[0] = &invalid;
+    rejected();
+    CHECK(diag & PLC_DIAG_ERR_HW_OTHER);
+    bad[0] = &q;
+    CHECK(candidate_closes == 11);
     CHECK(command(DBG_CMD_START) == PLC_STATE_STARTED);
     arm(BREAKPOINT);
     CHECK(download_as(id) == DOWNLOAD_COMPLETE);
@@ -353,7 +358,7 @@ int main(void)
     get_so_file(filename);
     CHECK(download_as(id) == DOWNLOAD_ERROR); /* An active path cannot be overwritten. */
     get_last_md5(current);
-    CHECK(!strcmp(current, id) && candidate_closes == 10);
+    CHECK(!strcmp(current, id) && candidate_closes == 11);
     CHECK(plc_curr_app == &candidate && PLC_APP == &candidate);
     CHECK(command(DBG_CMD_START) == PLC_STATE_STARTED);
     CHECK(command(DBG_CMD_STOP) == PLC_STATE_STOPED);
@@ -364,7 +369,7 @@ int main(void)
     CHECK(plc_state == PLC_STATE_STOPED && plc_curr_app == &old_app);
     CHECK(plc_iom.m_end == 1 && outputs == before_outputs);
     CHECK(starts == before_starts + 1 && stops == before_stops + 1);
-    CHECK(candidate_closes == 11);
+    CHECK(candidate_closes == 12);
     get_last_md5(current);
     CHECK(!strcmp(current, previous));
     pal_mutex_lock(&events);
@@ -372,6 +377,7 @@ int main(void)
     pal_mutex_unlock(&events);
     CHECK(wait_flag(&done));
     CHECK(pal_thread_join(&owner) == PAL_OK);
+    CHECK(ib_iom_shutdown());
     remove(paths[3]);
     remove(filename);
     remove("lasttransferedPLC.md5");

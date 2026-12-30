@@ -48,7 +48,7 @@ const plc_io_metods_t plc_iom_registry[] =
     Use PLC_IOM_RECORD(plc_something) here to register your PLC drivers.
     */
     PLC_IOM_RECORD(plc_dio),
-    PLC_IOM_RECORD(ib_iom),
+    PLC_IOM_IMAGE_RECORD(ib_iom, ib_iom_latch, ib_iom_publish),
 };
 
 /*****************************************************************************/

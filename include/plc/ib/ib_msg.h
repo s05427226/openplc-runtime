@@ -49,7 +49,8 @@ typedef struct
 /* IB_MSG_IO_IMAGE                                                            */
 /*                                                                           */
 /* A chunk of the IO image. offset is the byte offset inside the image,      */
-/* data carries 1..IB_IO_IMAGE_DATA_MAX bytes. Large images are transferred  */
+/* A zero-length OUTPUT polls inputs without changing peer outputs.         */
+/* Other chunks carry 1..IB_IO_IMAGE_DATA_MAX bytes. Images are transferred */
 /* as several messages, the last one of a series is flagged with              */
 /* IB_IO_IMG_F_LAST so the peer knows when to commit.                        */
 /*---------------------------------------------------------------------------*/

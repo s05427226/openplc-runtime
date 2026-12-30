@@ -21,6 +21,8 @@ struct _plc_io_metods_t
     uint32_t (*weigth) (uint16_t);            /* uint32_t weigth  (uint16_t lid);                       */
     uint32_t (*get)    (uint16_t);            /* uint32_t get     (uint16_t lid);                       */
     uint32_t (*set)    (uint16_t);            /* uint32_t set     (uint16_t lid);                       */
+    void     (*latch)(void);        /* optional scan input snapshot */
+    bool     (*publish)(void);      /* optional complete output image */
 };
 
 extern const plc_io_metods_t plc_iom_registry[];
@@ -37,7 +39,8 @@ extern uint8_t mid_from_pid(uint16_t proto);
 
 #define PLC_IOM_RC_LINE(proto, method) .method = PLC_IOM_CONCAT2(proto, PLC_IOM_CONCAT(_, method))
 
-#define PLC_IOM_RECORD(proto)        \
+#define PLC_IOM_RECORD(proto) PLC_IOM_IMAGE_RECORD(proto, 0, 0)
+#define PLC_IOM_IMAGE_RECORD(proto, input_fn, output_fn) \
 {                                    \
     PLC_IOM_RC_LINE(proto, init),     \
     PLC_IOM_RC_LINE(proto, test_hw),  \
@@ -51,6 +54,8 @@ extern uint8_t mid_from_pid(uint16_t proto);
     PLC_IOM_RC_LINE(proto, weigth),   \
     PLC_IOM_RC_LINE(proto, get),      \
     PLC_IOM_RC_LINE(proto, set),      \
+    .latch = input_fn,               \
+    .publish = output_fn,            \
 }
 
 #define PLC_IOM_LOCAL_INIT     PLC_IOM_CONCAT2(LOCAL_PROTO, _init)
@@ -102,7 +107,7 @@ void plc_iom_tick(void);
 bool plc_iom_get(void);
 bool plc_iom_set(void);
 
-void plc_iom_start(void);
+bool plc_iom_start(void);
 void plc_iom_stop(void);
 void plc_iom_poll(void);
 void plc_iom_end(void);

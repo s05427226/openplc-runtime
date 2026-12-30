@@ -235,21 +235,33 @@ static bool transfer_locations(uint16_t begin, uint16_t end, uint8_t direction)
 
 bool plc_iom_get(void)
 {
+    for (uint8_t j = 0; j < plc_iom_reg_sz; ++j)
+        if (plc_iom_registry[j].latch)
+            plc_iom_registry[j].latch();
     return transfer_locations(0, plc_iom.m_begin, PLC_LT_I);
 }
 
 bool plc_iom_set(void)
 {
-    return plc_curr_app && transfer_locations(plc_iom.m_end, plc_curr_app->l_sz, PLC_LT_Q);
+    if (!plc_curr_app || !transfer_locations(plc_iom.m_end, plc_curr_app->l_sz, PLC_LT_Q))
+        return false;
+    for (uint8_t j = 0; j < plc_iom_reg_sz; ++j)
+        if (plc_iom_registry[j].publish && !plc_iom_registry[j].publish())
+            return false;
+    return true;
 }
 
-void plc_iom_start(void)
+bool plc_iom_start(void)
 {
     uint8_t j;
     for (j = 0; j < plc_iom_reg_sz; j++)
     {
         plc_iom_registry[j].start();
     }
+    if (plc_iom_test_hw())
+        return true;
+    plc_iom_stop();
+    return false;
 }
 
 void plc_iom_poll(void)

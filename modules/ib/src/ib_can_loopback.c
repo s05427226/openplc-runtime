@@ -146,8 +146,8 @@ static void ib_lb_close(ib_can_if_t *can)
     }
     pal_mutex_lock(&ctx->ch->lock);
     ctx->ch->used &= (uint8_t)~(1u << ctx->self);
-    pal_mutex_unlock(&ctx->ch->lock);
     can->ctx = NULL;
+    pal_mutex_unlock(&ctx->ch->lock);
 }
 
 ib_can_if_t *ib_can_loopback_if(void)
@@ -171,11 +171,17 @@ ib_can_if_t *ib_can_loopback_if(void)
         ib_lb_ready = true;
     }
 
+    ib_can_if_t *endpoint = NULL;
+    pal_mutex_lock(&ib_lb_channel.lock);
     for (i = 0; i < IB_LB_MAX_EP; i++) {
         if ((ib_lb_channel.used & (1u << i)) == 0u) {
             ib_lb_channel.used |= (uint8_t)(1u << i);
-            return &ib_lb_if[i];
+            ib_lb_channel.ep[i].head = ib_lb_channel.ep[i].tail = 0;
+            endpoint = &ib_lb_if[i];
+            endpoint->ctx = &ib_lb_ctx[i];
+            break;
         }
     }
-    return NULL;                         /* no free endpoint              */
+    pal_mutex_unlock(&ib_lb_channel.lock);
+    return endpoint;                         /* no free endpoint              */
 }

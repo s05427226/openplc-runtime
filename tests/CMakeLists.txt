@@ -30,10 +30,21 @@ ADD_TEST(NAME io COMMAND test_io)
 ADD_LIBRARY(runtime_storage OBJECT ${PROJECT_SOURCE_DIR}/modules/storage/src/plc_file.c)
 TARGET_INCLUDE_DIRECTORIES(runtime_storage PRIVATE
     ${PROJECT_SOURCE_DIR}/modules/storage/include ${PROJECT_SOURCE_DIR}/platform/include)
-TARGET_COMPILE_DEFINITIONS(runtime_storage PRIVATE fwrite=runtime_fwrite)
-ADD_EXECUTABLE(test_runtime unit/test_runtime.c $<TARGET_OBJECTS:runtime_storage>)
+TARGET_COMPILE_DEFINITIONS(runtime_storage PRIVATE fwrite=runtime_fwrite
+    pal_rename=runtime_rename pal_lib_ext=runtime_lib_ext)
+ADD_EXECUTABLE(test_runtime unit/test_runtime.c $<TARGET_OBJECTS:runtime_storage>
+    ${PROJECT_SOURCE_DIR}/modules/ib/src/ib_iom.c)
+TARGET_COMPILE_DEFINITIONS(test_runtime PRIVATE IB_IOM_ENABLED=1 IB_IOM_TIMEOUT_MS=100)
 TARGET_LINK_LIBRARIES(test_runtime PRIVATE plc_mod_debug plc_mod_io_registry)
 FILE(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/runtime-test)
 ADD_TEST(NAME runtime COMMAND test_runtime)
 SET_TESTS_PROPERTIES(runtime PROPERTIES TIMEOUT 30
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/runtime-test)
+
+ADD_EXECUTABLE(test_ib_cycle unit/test_ib_cycle.c unit/io_fixture.c
+    ${PROJECT_SOURCE_DIR}/modules/ib/src/ib_iom.c)
+TARGET_COMPILE_DEFINITIONS(test_ib_cycle PRIVATE IB_IOM_ENABLED=1
+    IB_IOM_TIMEOUT_MS=100 IB_IOM_CYCLE_MS=5)
+TARGET_LINK_LIBRARIES(test_ib_cycle PRIVATE plc_mod_io_registry)
+ADD_TEST(NAME ib_cycle COMMAND test_ib_cycle)
+SET_TESTS_PROPERTIES(ib_cycle ib_iom PROPERTIES TIMEOUT 15)

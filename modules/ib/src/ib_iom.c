@@ -1,191 +1,241 @@
-#include <plc_config.h>       /* board overrides of IB_IOM_* land here    */
-
+#include <plc_config.h>
 #include <plc/ib/ib_iom.h>
-
-#include <plc/plc_abi.h>
-#include <plc/plc_hw.h>
 #include <plc/plc_iom.h>
 #include <plc/plc_image.h>
 #include <plc/pal/pal.h>
-
 #include <string.h>
 
-/*
- * Remote I/O driver (CPU side).
- *
- * The PLC scan calls get() / set() on every location; both only touch the
- * cached images under a mutex, so the scan time stays independent of the bus
- * latency. A background task performs the actual exchange once per cycle.
- */
+#if IB_IOM_INPUT_SZ > IB_IO_IMAGE_DATA_MAX || IB_IOM_OUTPUT_SZ > IB_IO_IMAGE_DATA_MAX
+#error "Remote I/O requires a single complete image in each direction"
+#endif
 
-static ib_bus_t        ib_iom_bus;
-static ib_can_tp_t     ib_iom_can;
-static ib_transport_t  ib_iom_tp;
-static ib_can_if_t    *ib_iom_can_if;
+static ib_bus_t bus;
+static ib_can_tp_t can_tp;
+static ib_transport_t transport;
+static ib_can_if_t *can_if;
+static pal_thread_t worker;
+static pal_mutex_t lock;
+static bool initialized;
 
-static pal_mutex_t     ib_iom_lock;
-static uint8_t         ib_iom_img_in[IB_IOM_INPUT_SZ];
-static uint8_t         ib_iom_img_out[IB_IOM_OUTPUT_SZ];
+/* The scan owner is the only user of these buffers and the location table. */
+static uint8_t scan_input[IB_IOM_INPUT_SZ], scan_output[IB_IOM_OUTPUT_SZ];
+static bool input_valid, has_outputs;
 
-static volatile bool   ib_iom_run;
-static pal_thread_t    ib_iom_thread;
-static bool            ib_iom_thread_up;
-
-static ib_iom_stat_t   ib_iom_stats;
-
-/* Local message: the driver must not depend on the IO manager's strings. */
+/* Shared with the bus worker, always accessed under lock. */
+static uint8_t input[IB_IOM_INPUT_SZ], output[IB_IOM_OUTPUT_SZ];
+static bool active, busy, exiting, published;
+static uint64_t last_reply;
+static ib_iom_stat_t stats;
 static const char ib_iom_err_proto[] = "Remote IO is disabled or the location is invalid";
 
-/*---------------------------------------------------------------------------*/
-/* Image exchange task                                                        */
-/*---------------------------------------------------------------------------*/
-
-static void ib_iom_exchange(void)
+static void invalidate(void)
 {
-    ib_pkt_t          req;
-    ib_pkt_t          rsp;
-    ib_msg_io_image_t tx;
-    ib_msg_io_image_t rx;
-    int               rc;
-    /* Snapshot the output image, then hand it to the peer. */
-    memset(&tx, 0, sizeof(tx));
-    tx.img    = IB_IMG_OUTPUT;
-    tx.offset = 0;
+    stats.link_up = false;
+    published = false;
+}
 
-    pal_mutex_lock(&ib_iom_lock);
-    tx.len = (uint16_t)IB_IOM_OUTPUT_SZ;
-    memcpy(tx.data, ib_iom_img_out, IB_IOM_OUTPUT_SZ);
-    pal_mutex_unlock(&ib_iom_lock);
+static void expire(void)
+{
+    if (stats.link_up && pal_time_ms() - last_reply >= IB_IOM_TIMEOUT_MS)
+        invalidate();
+}
 
-    memset(&req, 0, sizeof(req));
-    req.dst  = IB_IOM_PEER;
-    req.type = (uint8_t)IB_MSG_IO_IMAGE;
-    req.len  = (uint8_t)ib_msg_pack_io_image(&tx, req.payload, sizeof(req.payload));
-
-    rc = ib_bus_request(&ib_iom_bus, &req, &rsp, IB_IOM_TIMEOUT_MS);
-    if (rc == IB_ETIME) {
-        ib_iom_stats.timeouts++;
-        ib_iom_stats.link_up = false;
-        return;
-    }
-    if (rc != IB_OK) {
-        ib_iom_stats.errors++;
-        return;
-    }
-    if (rsp.type != (uint8_t)IB_MSG_IO_IMAGE) {
-        ib_iom_stats.errors++;
-        return;
-    }
-    if (ib_msg_unpack_io_image(rsp.payload, rsp.len, &rx) != IB_OK) {
-        ib_iom_stats.errors++;
-        return;
-    }
-    /* Only an input image may land in the input buffer. */
-    if (rx.img != IB_IMG_INPUT) {
-        ib_iom_stats.errors++;
-        return;
-    }
-
-    pal_mutex_lock(&ib_iom_lock);
-    if (rx.len <= IB_IOM_INPUT_SZ) {
-        memcpy(ib_iom_img_in, rx.data, rx.len);
-    }
-    pal_mutex_unlock(&ib_iom_lock);
-
-    ib_iom_stats.exchanges++;
-    ib_iom_stats.link_up = true;
+static int exchange(const ib_msg_io_image_t *tx, ib_msg_io_image_t *rx)
+{
+    ib_pkt_t req = {0}, rsp;
+    req.dst = IB_IOM_PEER;
+    req.type = IB_MSG_IO_IMAGE;
+    req.len = (uint8_t)ib_msg_pack_io_image(tx, req.payload, sizeof req.payload);
+    int rc = ib_bus_request(&bus, &req, &rsp, IB_IOM_TIMEOUT_MS);
+    if (rc != IB_OK)
+        return rc;
+    if (rsp.type != IB_MSG_IO_IMAGE ||
+        ib_msg_unpack_io_image(rsp.payload, rsp.len, rx) != IB_OK ||
+        rx->img != IB_IMG_INPUT || rx->offset != 0 || rx->len != sizeof input)
+        return IB_EFMT;
+    return IB_OK;
 }
 
 static void *ib_iom_task(void *arg)
 {
     (void)arg;
-
-    while (ib_iom_run) {
-        uint32_t waited;
-
-        ib_iom_exchange();
-
-        /*
-         * Keep listening until the next cycle instead of sleeping. A node
-         * that is asleep cannot grant flow control, and a peer that is
-         * waiting for it would stall - two nodes waiting for each other is
-         * a deadlock. Polling here costs nothing and removes that risk.
-         */
-        for (waited = 0; waited < IB_IOM_CYCLE_MS; waited += 5) {
-            (void)ib_bus_poll(&ib_iom_bus, 5);
-            if (!ib_iom_run) {
-                break;
-            }
+    pal_mutex_lock(&lock);
+    while (!exiting) {
+        if (!active) {
+            pal_mutex_unlock(&lock);
+            pal_sleep_ms(2);
+            pal_mutex_lock(&lock);
+            continue;
         }
+
+        /* Before the first complete Q image, request only the peer's inputs.
+         * A zero-length OUTPUT leaves its physical outputs untouched. */
+        ib_msg_io_image_t tx = { .img = IB_IMG_OUTPUT }, rx;
+        expire();
+        if (published) {
+            tx.len = sizeof output;
+            memcpy(tx.data, output, sizeof output);
+        }
+        busy = true;
+        pal_mutex_unlock(&lock);
+        int rc = exchange(&tx, &rx);
+        pal_mutex_lock(&lock);
+        if (rc == IB_OK) {
+            ++stats.exchanges;
+            if (active) {
+                memcpy(input, rx.data, sizeof input);
+                last_reply = pal_time_ms();
+                stats.link_up = true;
+            }
+        } else {
+            if (rc == IB_ETIME)
+                ++stats.timeouts;
+            else
+                ++stats.errors;
+            invalidate();
+        }
+        for (uint32_t waited = 0; active && waited < IB_IOM_CYCLE_MS; waited += 5) {
+            pal_mutex_unlock(&lock);
+            ib_bus_poll(&bus, 5);
+            pal_mutex_lock(&lock);
+        }
+        busy = false;
     }
+    pal_mutex_unlock(&lock);
     return NULL;
 }
 
-/*---------------------------------------------------------------------------*/
-/* IOM vtable                                                                 */
-/*---------------------------------------------------------------------------*/
-
 void ib_iom_init(void)
 {
-    ib_iom_stats.enabled = (IB_IOM_ENABLED != 0);
-
-    if (IB_IOM_ENABLED == 0) {
+    if (!IB_IOM_ENABLED || initialized || pal_mutex_init(&lock) != PAL_OK)
         return;
+    can_if = ib_can_default_if();
+    if (!can_if || can_if->open(can_if, IB_IOM_CAN_DEVICE, IB_IOM_CAN_BITRATE) < 0)
+        goto fail;
+    if (ib_can_tp_init(&can_tp, can_if, IB_IOM_NODE, IB_IOM_PEER) != IB_OK ||
+        ib_can_tp_transport(&transport, &can_tp) != IB_OK ||
+        ib_bus_init(&bus, &transport, IB_IOM_NODE) != IB_OK)
+        goto close;
+    bus.retries = 1;
+    bus.ack_timeout = 100;
+    stats = (ib_iom_stat_t){ .enabled = true };
+    exiting = false;
+    if (pal_thread_create(&worker, ib_iom_task, NULL, PAL_THREAD_STACK_DEFAULT, 0) != PAL_OK) {
+        ib_bus_close(&bus);
+        goto close;
     }
+    initialized = true;
+    return;
 
-    if (pal_mutex_init(&ib_iom_lock) != PAL_OK) {
-        return;
-    }
-
-    /*
-     * The backend is chosen per platform (see ib_can_default_if). A board
-     * with a different wiring overrides IB_IOM_CAN_DEVICE in its config.
-     */
-    ib_iom_can_if = ib_can_default_if();
-    if (ib_iom_can_if == NULL) {
-        return;
-    }
-    if (ib_iom_can_if->open(ib_iom_can_if, IB_IOM_CAN_DEVICE,
-                            IB_IOM_CAN_BITRATE) < 0) {
-        return;
-    }
-
-    if (ib_can_tp_init(&ib_iom_can, ib_iom_can_if,
-                       IB_IOM_NODE, IB_IOM_PEER) != IB_OK) {
-        return;
-    }
-    (void)ib_can_tp_transport(&ib_iom_tp, &ib_iom_can);
-
-    if (ib_bus_init(&ib_iom_bus, &ib_iom_tp, IB_IOM_NODE) != IB_OK) {
-        return;
-    }
-
-    /* ib_bus_init() clears the structure, so tune it afterwards. */
-    ib_iom_bus.retries     = 1;
-    ib_iom_bus.ack_timeout = 100;
-
-    /* Start the exchange task and wait for the first round trip, so that
-     * test_hw() reports the real link state instead of a guess. */
-    ib_iom_run = true;
-    if (pal_thread_create(&ib_iom_thread, ib_iom_task, NULL,
-                          PAL_THREAD_STACK_DEFAULT, 0) == PAL_OK) {
-        ib_iom_thread_up = true;
-    }
-
-    for (uint32_t waited = 0; waited < IB_IOM_TIMEOUT_MS; waited += 10) {
-        if (ib_iom_stats.exchanges > 0u) {
-            break;
-        }
-        pal_sleep_ms(10);
-    }
+close:
+    can_if->close(can_if);
+fail:
+    pal_mutex_destroy(&lock);
 }
 
 bool ib_iom_test_hw(void)
 {
-    if (IB_IOM_ENABLED == 0) {
-        return true;                     /* not configured, nothing to test */
+    if (!initialized)
+        return !IB_IOM_ENABLED;
+    pal_mutex_lock(&lock);
+    expire();
+    bool ok = !active || stats.link_up;
+    pal_mutex_unlock(&lock);
+    return ok;
+}
+
+void ib_iom_start(void)
+{
+    if (!initialized)
+        return;
+    bool mapped = false;
+    has_outputs = false;
+    for (uint16_t i = 0; i < PLC_APP->l_sz; ++i) {
+        plc_loc_tbl_t loc = PLC_APP->l_tab[i];
+        if (loc->proto == IB_IOM_PROTO && loc->v_type != PLC_LT_M) {
+            mapped = true;
+            has_outputs |= loc->v_type == PLC_LT_Q;
+        }
     }
-    return ib_iom_stats.link_up;
+    if (!mapped)
+        return;
+
+    pal_mutex_lock(&lock);
+    if (active) {
+        pal_mutex_unlock(&lock);
+        return;
+    }
+    pal_mutex_unlock(&lock);
+    /* While stopped a peer may have begun a segmented heartbeat and be
+     * waiting for flow control. Finish receiving it before our first send. */
+    ib_bus_poll(&bus, 5);
+    memset(scan_output, 0, sizeof scan_output);
+    pal_mutex_lock(&lock);
+    active = true;
+    pal_mutex_unlock(&lock);
+    uint64_t start = pal_time_ms();
+    while (!ib_iom_test_hw() && pal_time_ms() - start < IB_IOM_TIMEOUT_MS)
+        pal_sleep_ms(1);
+}
+
+void ib_iom_stop(void)
+{
+    if (!initialized)
+        return;
+    pal_mutex_lock(&lock);
+    active = false;
+    invalidate();
+    while (busy) {
+        pal_mutex_unlock(&lock);
+        pal_sleep_ms(1);
+        pal_mutex_lock(&lock);
+    }
+    pal_mutex_unlock(&lock);
+    input_valid = has_outputs = false;
+}
+
+bool ib_iom_shutdown(void)
+{
+    if (!initialized)
+        return true;
+    ib_iom_stop();
+    pal_mutex_lock(&lock);
+    exiting = true;
+    pal_mutex_unlock(&lock);
+    if (pal_thread_join(&worker) != PAL_OK)
+        return false;
+    ib_bus_close(&bus);
+    can_if->close(can_if);
+    pal_mutex_destroy(&lock);
+    initialized = false;
+    return true;
+}
+
+void ib_iom_latch(void)
+{
+    if (!initialized)
+        return;
+    pal_mutex_lock(&lock);
+    expire();
+    input_valid = stats.link_up;
+    if (input_valid)
+        memcpy(scan_input, input, sizeof scan_input);
+    pal_mutex_unlock(&lock);
+}
+
+bool ib_iom_publish(void)
+{
+    if (!has_outputs)
+        return true;
+    pal_mutex_lock(&lock);
+    expire();
+    bool ok = active && stats.link_up;
+    if (ok) {
+        memcpy(output, scan_output, sizeof output);
+        published = true;
+    }
+    pal_mutex_unlock(&lock);
+    return ok;
 }
 
 static bool ib_address(plc_loc_tbl_t loc, plc_image_address_t *address)
@@ -222,8 +272,6 @@ uint32_t ib_iom_sched(uint16_t lid, uint32_t tick)
     return 0;
 }
 
-void ib_iom_start(void) {}
-void ib_iom_stop(void) {}
 void ib_iom_poll(uint32_t tick) { (void)tick; }
 
 uint32_t ib_iom_weigth(uint16_t lid)
@@ -236,11 +284,9 @@ uint32_t ib_iom_get(uint16_t lid)
 {
     plc_loc_tbl_t loc = plc_curr_app->l_tab[lid];
     plc_image_address_t address;
-    if (loc->v_type != PLC_LT_I || !ib_address(loc, &address))
+    if (!input_valid || loc->v_type != PLC_LT_I || !ib_address(loc, &address))
         return 1;
-    pal_mutex_lock(&ib_iom_lock);
-    plc_image_read(ib_iom_img_in, address, loc->v_buf);
-    pal_mutex_unlock(&ib_iom_lock);
+    plc_image_read(scan_input, address, loc->v_buf);
     return 0;
 }
 
@@ -248,20 +294,22 @@ uint32_t ib_iom_set(uint16_t lid)
 {
     plc_loc_tbl_t loc = plc_curr_app->l_tab[lid];
     plc_image_address_t address;
-    if (loc->v_type != PLC_LT_Q || !ib_address(loc, &address))
+    if (!has_outputs || loc->v_type != PLC_LT_Q || !ib_address(loc, &address))
         return 1;
-    pal_mutex_lock(&ib_iom_lock);
-    plc_image_write(ib_iom_img_out, address, loc->v_buf);
-    pal_mutex_unlock(&ib_iom_lock);
+    plc_image_write(scan_output, address, loc->v_buf);
     return 0;
 }
 
 void ib_iom_stat(ib_iom_stat_t *st)
 {
-    if (st == NULL) {
+    if (!st)
+        return;
+    if (!initialized) {
+        *st = (ib_iom_stat_t){0};
         return;
     }
-    pal_mutex_lock(&ib_iom_lock);
-    *st = ib_iom_stats;
-    pal_mutex_unlock(&ib_iom_lock);
+    pal_mutex_lock(&lock);
+    expire();
+    *st = stats;
+    pal_mutex_unlock(&lock);
 }

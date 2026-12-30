@@ -100,8 +100,13 @@ static bool plc_app_start(void)
         return false;
     if (!start_callback(plc_curr_app))
         return false;
+    if (!plc_iom_start()) {
+        detach();
+        plc_curr_app->stop();
+        set_plc_diag_flag(PLC_DIAG_ERR_HW_OTHER, true);
+        return false;
+    }
     program_debug = false;
-    plc_iom_start();
     plc_state = PLC_STATE_STARTED;
     return true;
 }
@@ -163,8 +168,15 @@ static bool install(bool download)
                 goto restore;
             }
         }
+        if (resume && !plc_iom_start()) {
+            detach();
+            app->stop();
+            set_plc_diag_flag(PLC_DIAG_ERR_HW_OTHER, true);
+            goto restore;
+        }
         if (!plc_file_commit()) {
             if (resume) {
+                plc_iom_stop();
                 detach();
                 app->stop();
             }
@@ -178,10 +190,8 @@ static bool install(bool download)
         pal_remove(previous);
     set_plc_diag_flag(PLC_DIAG_ERR_INVALID, false);
     set_plc_diag_flag(PLC_DIAG_ERR_LOCATION, false);
-    if (resume) {
-        plc_iom_start();
+    if (resume)
         plc_state = PLC_STATE_STARTED;
-    }
     return true;
 
 restore:
