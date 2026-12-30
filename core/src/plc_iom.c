@@ -266,17 +266,15 @@ bool plc_iom_start(void)
 
 void plc_iom_poll(void)
 {
-    int32_t i, o_end, tick;
+    int32_t i, o_end;
     uint8_t j;
 
-    PLC_DISABLE_INTERRUPTS();
-    tick = plc_iom.tick;
-
+    /* Tick and poll share the scan owner. No interrupt masking is needed
+     * across driver callbacks. */
+    uint32_t tick = plc_iom.tick;
     if (plc_iom.tflg)
     {
         plc_iom.tflg = false;
-        //TODO:
-//        PLC_ENABLE_INTERRUPTS();
         /*I/O scheduling is done on tick*/
         o_end = plc_curr_app->l_sz;
 
@@ -291,11 +289,7 @@ void plc_iom_poll(void)
             plc_curr_app->w_tab[i] += plc_iom_registry[j].sched(i, tick);
         }
     }
-    else
-    {
-        //TODO:
-//        PLC_ENABLE_INTERRUPTS();
-    }
+
     /*I/O polling is done always*/
     for (j = 0; j < plc_iom_reg_sz; j++)
     {

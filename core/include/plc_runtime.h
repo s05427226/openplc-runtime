@@ -1,13 +1,15 @@
 #ifndef PLC_RUNTIME_H
 #define PLC_RUNTIME_H
 
-#include <plc/plc_abi.h>
+#include <plc_scan.h>
 #include <plc/pal/pal_dl.h>
 
 /* Initialization and application transitions belong to the scan owner. */
 bool plc_runtime_init(void);
 bool plc_app_boot(void);
-void plc_runtime_cycle(void);
+/* Returns the maximum sleep in microseconds before checking again. */
+uint32_t plc_runtime_cycle(void);
+plc_scan_stats_t plc_runtime_stats(void);
 void plc_runtime_stop_after_scan(bool debug);
 
 /* The single debug connection holds this lock while accessing the ABI or

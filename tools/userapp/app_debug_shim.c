@@ -37,6 +37,26 @@ extern void config_run__(unsigned long tick);
  * (this shim) to provide. */
 unsigned long long __tick = 0;
 TIME __CURRENT_TIME;
+plc_scan_time_t plc_scan_time__;
+
+/* Older hosts do not populate plc_scan_time__. Supply elapsed time for
+ * those hosts too, without importing the PAL into a user library. */
+static uint64_t first_us;
+#ifdef _WIN32
+/* Avoid pulling Windows type names into the IEC namespace. */
+__declspec(dllimport) unsigned long long __stdcall GetTickCount64(void);
+#endif
+static uint64_t local_time_us(void)
+{
+#ifdef _WIN32
+    return GetTickCount64() * 1000ULL;
+#else
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        return first_us;
+    return (uint64_t)now.tv_sec * 1000000ULL + now.tv_nsec / 1000;
+#endif
+}
 BOOL __DEBUG = 0;
 
 /* ========================= located variables ============================== */
@@ -285,6 +305,9 @@ static int startPLC(int argc, char **argv)
         }
     }
 
+    __tick = 0;
+    __CURRENT_TIME = (TIME){0, 0};
+    plc_scan_time__ = (plc_scan_time_t){0};
     config_init__();
     return 0;
 }
@@ -296,12 +319,19 @@ static int stopPLC(void)
 
 static void runPLC(void)
 {
-    time_t now = time(NULL);
-
-    __tick++;
-    __CURRENT_TIME.tv_sec  = (long long)now;
-    __CURRENT_TIME.tv_nsec = 0;
-
+    uint64_t elapsed;
+    if (plc_scan_time__.tick) {
+        __tick = plc_scan_time__.tick;
+        elapsed = plc_scan_time__.elapsed_us;
+    } else {
+        uint64_t now = local_time_us();
+        if (!__tick)
+            first_us = now;
+        ++__tick;
+        elapsed = now - first_us;
+    }
+    __CURRENT_TIME.tv_sec  = (long)(elapsed / 1000000);
+    __CURRENT_TIME.tv_nsec = (long)(elapsed % 1000000) * 1000;
     config_run__((unsigned long)__tick);
 }
 

@@ -89,7 +89,10 @@ int main()
     led_init(NULL);
     while (1)
     {
-        plc_runtime_cycle();
-        pal_sleep_ms(3);
+        uint32_t delay = plc_runtime_cycle();
+        if (delay >= 1000)
+            pal_sleep_ms(delay / 1000);
+        else if (delay)
+            pal_sleep_us(delay);
     }
 }

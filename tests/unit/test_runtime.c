@@ -100,7 +100,19 @@ int gpio_write(int pin, int value, int io)
     return 0;
 }
 
-static void run(void) { barrier(RUN); barrier(BREAKPOINT); }
+static unsigned long long period_ns = 20000000;
+static plc_scan_time_t scan_time;
+static unsigned scans;
+
+static void run(void)
+{
+    ++scans;
+    CHECK(plc_iom.tick == scans && !plc_iom.tflg);
+    if (plc_curr_app == &old_app)
+        CHECK(scan_time.tick != 0);
+    barrier(RUN);
+    barrier(BREAKPOINT);
+}
 static int start(int argc, char **argv)
 {
     ++starts;
@@ -141,6 +153,10 @@ int pal_dl_open(pal_dl_t *lib, const char *name)
 }
 void *pal_dl_sym(pal_dl_t *lib, const char *symbol)
 {
+    if (lib->handle == &old_app) {
+        if (!strcmp(symbol, "common_ticktime__")) return &period_ns;
+        if (!strcmp(symbol, "plc_scan_time__")) return &scan_time;
+    }
     if (missing_entry || strcmp(symbol, "__entry")) return NULL;
     return lib->handle == &old_app ? (void *)old_entry : (void *)new_entry;
 }
@@ -297,6 +313,7 @@ int main(void)
     fail_start = 0;
     for (int p = GET; p <= BREAKPOINT; ++p) {
         CHECK(command(DBG_CMD_START) == PLC_STATE_STARTED);
+        CHECK(plc_runtime_stats().period_us == 20000);
         arm(p);
         CHECK(command(DBG_CMD_STOP) == PLC_STATE_STOPED);
         unsigned before = outputs;
@@ -352,6 +369,7 @@ int main(void)
     CHECK(download_as(id) == DOWNLOAD_COMPLETE);
     CHECK(command(DBG_CMD_STOP) == PLC_STATE_STOPED);
     CHECK(old_closes == 1 && !premature && !timed_out);
+    CHECK(plc_runtime_stats().period_us == PLC_CONTROL_US);
     CHECK(plc_curr_app == &candidate && PLC_APP == &candidate);
     get_last_md5(current);
     CHECK(!strcmp(current, id));

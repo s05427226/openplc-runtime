@@ -16,6 +16,8 @@ static pal_mutex_t boundary;
 static bool debug_mode, sampled, in_scan, stop_after_scan, program_debug;
 static uint8_t pending;
 static bool result;
+static plc_scan_t schedule;
+static plc_scan_time_t *app_time;
 
 void plc_runtime_lock(void)   { pal_mutex_lock(&boundary); }
 void plc_runtime_unlock(void) { pal_mutex_unlock(&boundary); }
@@ -78,6 +80,22 @@ static void reset_bindings(void)
     ++ctx->bp_gen;
 }
 
+plc_scan_stats_t plc_runtime_stats(void)
+{
+    plc_runtime_lock();
+    plc_scan_stats_t stats = schedule.stats;
+    plc_runtime_unlock();
+    return stats;
+}
+
+/* Only resolve symbols against the successfully activated library. */
+static void start_schedule(void)
+{
+    const unsigned long long *period = get_app_sym("common_ticktime__");
+    app_time = get_app_sym("plc_scan_time__");
+    plc_scan_reset(&schedule, period ? *period : 0);
+}
+
 static bool start_callback(plc_app_abi_t *app)
 {
     char arg[16 + 2 * sizeof(uintptr_t)];
@@ -106,6 +124,7 @@ static bool plc_app_start(void)
         set_plc_diag_flag(PLC_DIAG_ERR_HW_OTHER, true);
         return false;
     }
+    start_schedule();
     program_debug = false;
     plc_state = PLC_STATE_STARTED;
     return true;
@@ -118,6 +137,7 @@ static bool plc_app_stop(void)
     plc_iom_stop();
     detach();
     bool ok = plc_curr_app->stop() == 0;
+    app_time = NULL;
     plc_state = PLC_STATE_STOPED;
     if (!ok)
         set_plc_diag_flag(PLC_DIAG_ERR_APP_CRIT, true);
@@ -190,8 +210,10 @@ static bool install(bool download)
         pal_remove(previous);
     set_plc_diag_flag(PLC_DIAG_ERR_INVALID, false);
     set_plc_diag_flag(PLC_DIAG_ERR_LOCATION, false);
-    if (resume)
+    if (resume) {
+        start_schedule();
         plc_state = PLC_STATE_STARTED;
+    }
     return true;
 
 restore:
@@ -235,8 +257,9 @@ void plc_runtime_stop_after_scan(bool debug)
     program_debug |= debug;
 }
 
-void plc_runtime_cycle(void)
+uint32_t plc_runtime_cycle(void)
 {
+    plc_scan_time_t time;
     plc_runtime_lock();
     bool mode = plc_dbg_jmpr_get();
     bool changed = !sampled || mode != debug_mode;
@@ -255,19 +278,27 @@ void plc_runtime_cycle(void)
     } else if (changed) {
         if (!mode)
             plc_app_start();
-    } else if (plc_state == PLC_STATE_STARTED) {
+    } else if (plc_state == PLC_STATE_STARTED &&
+               plc_scan_begin(&schedule, pal_time_us(), &time)) {
         in_scan = true;
+        plc_iom_tick();
         plc_iom_poll();
         if (!plc_iom_get())
             set_plc_diag_flag(PLC_DIAG_ERR_HW_OTHER, true);
+        if (app_time)
+            *app_time = time;
         plc_curr_app->run();
         if (!plc_iom_set())
             set_plc_diag_flag(PLC_DIAG_ERR_HW_OTHER, true);
+        plc_scan_end(&schedule, pal_time_us());
         in_scan = false;
         if (stop_after_scan) {
             stop_after_scan = false;
             plc_app_stop();
         }
     }
+    uint32_t delay = plc_state == PLC_STATE_STARTED
+        ? plc_scan_delay(&schedule, pal_time_us()) : PLC_CONTROL_US;
     plc_runtime_unlock();
+    return delay;
 }

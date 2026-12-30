@@ -8,69 +8,41 @@
 #include <windows.h>
 #include <mmsystem.h>
 
-static LARGE_INTEGER _freq;
-static TIMECAPS      _tc;
-static int           _freq_ok = 0;
-static int           _period_set = 0;
+static INIT_ONCE period_once = INIT_ONCE_STATIC_INIT;
 
-static void _init_freq(void)
+static BOOL CALLBACK init_period(PINIT_ONCE once, PVOID param, PVOID *context)
 {
-    if (!_freq_ok)
-    {
-        _freq_ok = 1;
-        QueryPerformanceFrequency(&_freq);
-    }
-}
-
-/*
- * The Windows scheduler has a default timer resolution of 15.6 ms, which
- * turns Sleep(1) into a 15 ms sleep. A PLC runtime polls its buses and LEDs
- * with millisecond granularity, so the resolution is raised once at start up.
- */
-static void _init_period(void)
-{
-    if (!_period_set)
-    {
-        _period_set = 1;
-        if (timeGetDevCaps(&_tc, sizeof(_tc)) == TIMERR_NOERROR)
-        {
-            if (_tc.wPeriodMin > 0)
-            {
-                timeBeginPeriod(_tc.wPeriodMin);
-            }
-        }
-    }
-}
-
-uint64_t pal_time_ms(void)
-{
-    LARGE_INTEGER counter;
-
-    _init_freq();
-    if (_freq.QuadPart == 0)
-    {
-        return (uint64_t)GetTickCount();
-    }
-    QueryPerformanceCounter(&counter);
-    return (uint64_t)(counter.QuadPart * 1000ULL / (uint64_t)_freq.QuadPart);
+    TIMECAPS caps;
+    (void)once;
+    (void)param;
+    (void)context;
+    if (timeGetDevCaps(&caps, sizeof(caps)) == TIMERR_NOERROR && caps.wPeriodMin)
+        timeBeginPeriod(caps.wPeriodMin);
+    return TRUE;
 }
 
 uint64_t pal_time_us(void)
 {
-    LARGE_INTEGER counter;
+    LARGE_INTEGER freq, counter;
+    if (!QueryPerformanceFrequency(&freq) || !freq.QuadPart ||
+        !QueryPerformanceCounter(&counter))
+        return GetTickCount64() * 1000ULL;
 
-    _init_freq();
-    if (_freq.QuadPart == 0)
-    {
-        return (uint64_t)GetTickCount() * 1000ULL;
-    }
-    QueryPerformanceCounter(&counter);
-    return (uint64_t)(counter.QuadPart * 1000000ULL / (uint64_t)_freq.QuadPart);
+    /* Split whole seconds first. Scaling the raw counter overflows after
+     * about 21 days at 10 MHz. */
+    uint64_t ticks = (uint64_t)counter.QuadPart;
+    uint64_t hz = (uint64_t)freq.QuadPart;
+    return ticks / hz * 1000000ULL + ticks % hz * 1000000ULL / hz;
+}
+
+uint64_t pal_time_ms(void)
+{
+    return pal_time_us() / 1000;
 }
 
 void pal_sleep_ms(uint32_t ms)
 {
-    _init_period();
+    InitOnceExecuteOnce(&period_once, init_period, NULL, NULL);
     Sleep((DWORD)ms);
 }
 

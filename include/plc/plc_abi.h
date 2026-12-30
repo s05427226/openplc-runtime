@@ -34,6 +34,14 @@ struct _plc_loc_dsc_t
 
 typedef const plc_loc_dsc_t * plc_loc_tbl_t;
 
+/* Optional data symbol plc_scan_time__ in generated libraries. The scan
+ * owner fills it before run(). The legacy entry table layout is unchanged. */
+typedef struct
+{
+    uint64_t tick;        /* 1-based scheduled slot, including skipped slots */
+    uint64_t elapsed_us;  /* monotonic time since the first scan of this run */
+} plc_scan_time_t;
+
 typedef void (*app_fp_t) (void);
 
 typedef struct
