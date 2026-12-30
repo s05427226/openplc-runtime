@@ -46,6 +46,18 @@ ADD_TEST(NAME runtime COMMAND test_runtime)
 SET_TESTS_PROPERTIES(runtime PROPERTIES TIMEOUT 30
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/runtime-test)
 
+ADD_EXECUTABLE(test_debug unit/test_debug.c unit/debug_fixture.c)
+TARGET_LINK_LIBRARIES(test_debug PRIVATE plc_mod_debug)
+ADD_TEST(NAME debug COMMAND test_debug)
+SET_TESTS_PROPERTIES(debug PROPERTIES TIMEOUT 10)
+
+# Real TCP is opt-in and loopback-only. Keep it outside the offline CTest suite.
+IF(UNIX AND NOT CMAKE_CROSSCOMPILING)
+    ADD_EXECUTABLE(bench_debug EXCLUDE_FROM_ALL bench_debug.c unit/debug_fixture.c)
+    SET_TARGET_PROPERTIES(bench_debug PROPERTIES C_STANDARD 11)
+    TARGET_LINK_LIBRARIES(bench_debug PRIVATE plc_mod_debug)
+ENDIF()
+
 ADD_EXECUTABLE(test_ib_cycle unit/test_ib_cycle.c unit/io_fixture.c
     ${PROJECT_SOURCE_DIR}/modules/ib/src/ib_iom.c)
 TARGET_COMPILE_DEFINITIONS(test_ib_cycle PRIVATE IB_IOM_ENABLED=1
