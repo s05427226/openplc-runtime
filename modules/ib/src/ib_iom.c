@@ -4,6 +4,7 @@
 #include <plc/plc_image.h>
 #include <plc/pal/pal.h>
 #include <string.h>
+#include "ib_deadline.h"
 
 #if IB_IOM_INPUT_SZ > IB_IO_IMAGE_DATA_MAX || IB_IOM_OUTPUT_SZ > IB_IO_IMAGE_DATA_MAX
 #error "Remote I/O requires a single complete image in each direction"
@@ -77,9 +78,11 @@ static void *ib_iom_task(void *arg)
             memcpy(tx.data, output, sizeof output);
         }
         busy = true;
+        stats.in_flight = true;
         pal_mutex_unlock(&lock);
         int rc = exchange(&tx, &rx);
         pal_mutex_lock(&lock);
+        stats.in_flight = false;
         if (rc == IB_OK) {
             ++stats.exchanges;
             if (active) {
@@ -94,9 +97,13 @@ static void *ib_iom_task(void *arg)
                 ++stats.errors;
             invalidate();
         }
-        for (uint32_t waited = 0; active && waited < IB_IOM_CYCLE_MS; waited += 5) {
+        /* A background packet need not consume the whole poll window.
+         * Check stop between polls, including when the bus stays busy. */
+        uint64_t end = pal_time_ms() + IB_IOM_CYCLE_MS;
+        uint32_t left;
+        while (active && (left = ib_remaining(end)) != 0) {
             pal_mutex_unlock(&lock);
-            ib_bus_poll(&bus, 5);
+            ib_bus_poll(&bus, left < 5 ? left : 5);
             pal_mutex_lock(&lock);
         }
         busy = false;

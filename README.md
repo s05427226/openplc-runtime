@@ -59,6 +59,46 @@ cmake --build build-arm
 
 The resulting executable is placed in `<build>/out`.
 
+## Scan timing and bus timeouts
+
+The runtime reads the generated `common_ticktime__` period in nanoseconds
+on each successful start. It rounds up to whole microseconds and uses 3 ms
+when the symbol is missing or zero. The first scan starts a new monotonic
+timeline. A late scan runs once, skips missed slots and retains the original
+phase. `plc_runtime_stats()` reports the period, scans, overruns and skipped
+slots for the current or most recent run. I/O scheduling runs once per
+executed scan. Control requests are checked at intervals of at most 3 ms
+between scans, subject to OS scheduling.
+
+Rebuild generated applications with the current user shim to receive the
+scheduled slot number and elapsed microseconds through `plc_scan_time__`.
+IEC timers use elapsed time, including delays within a run. The separate RTC
+interface continues to provide wall clock values. Older libraries can still load but
+retain their own timer and tick behavior.
+
+`ib_bus_request` and `ib_bus_send` each have one monotonic budget, including
+transmission, flow control, unrelated traffic and retries. Each attempt gets
+the remaining milliseconds divided by the remaining attempts, rounded up.
+Zero budget starts no exchange. Rebuild external transports and initialize
+the entire `ib_transport_t` to zero before assigning callbacks. Segmented
+transports can implement `send_until` and `recv_until` to honor the same
+absolute deadline as the caller.
+
+Stopping waits for the current scan and any in-flight image exchange to
+finish. The runtime cannot interrupt application code, driver calls, bus
+handlers or transport callbacks. A late callback can delay shutdown, and a
+callback that never returns can prevent it. These budgets are not hard
+real-time guarantees.
+
+The offline tests use simulated I/O and in-process transports. On a supported
+native host, run them in a separate build directory.
+
+```sh
+cmake -S . -B build-tests -DPLC_BSP=sim -DPLC_RTE_TESTS=ON
+cmake --build build-tests
+(cd build-tests && ctest --output-on-failure)
+```
+
 ## License
 
 The library sources are distributed under the GNU Lesser General Public

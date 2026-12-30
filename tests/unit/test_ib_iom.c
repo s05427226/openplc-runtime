@@ -150,6 +150,31 @@ static void test_image_exchange(void)
     plc_iom_stop();
 }
 
+/* Stop the loopback peer after a successful handshake. The real master
+ * must drain its outstanding segmented request, including the retry. */
+static void check_drain(void)
+{
+    ib_iom_stat_t before, after;
+    ib_slave_stop();
+    uint64_t start = pal_time_ms();
+    do {
+        pal_sleep_ms(2);
+        ib_iom_stat(&before);
+    } while (!before.in_flight && pal_time_ms() - start < 1000);
+    EXPECT(before.in_flight);
+    start = pal_time_ms();
+    plc_iom_stop();
+    /* Allow host scheduling jitter. The exact limits use the virtual clock. */
+    EXPECT(pal_time_ms() - start < IB_IOM_TIMEOUT_MS + 250);
+    ib_iom_stat(&after);
+    EXPECT(!after.in_flight && !after.link_up);
+    EXPECT(after.timeouts == before.timeouts + 1);
+    pal_sleep_ms(IB_IOM_CYCLE_MS * 2);
+    ib_iom_stat(&before);
+    EXPECT(!before.in_flight && before.exchanges == after.exchanges &&
+           before.timeouts == after.timeouts && before.errors == after.errors);
+}
+
 int main(void)
 {
 
@@ -166,9 +191,8 @@ int main(void)
     ib_iom_init();
     EXPECT(plc_iom_start());
     EXPECT(plc_iom_get());
-    plc_iom_stop();
+    check_drain();
     EXPECT(ib_iom_shutdown());
-    ib_slave_stop();
 
     if (failures != 0) {
         printf("%u check(s) failed\n", failures);

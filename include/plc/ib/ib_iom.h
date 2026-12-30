@@ -103,6 +103,7 @@ typedef struct
     uint32_t exchanges;    /* completed image exchanges                     */
     uint32_t timeouts;     /* exchanges that did not complete               */
     uint32_t errors;       /* malformed or rejected answers                 */
+    bool     in_flight;    /* worker is inside an exchange, including retries */
 } ib_iom_stat_t;
 
 void ib_iom_stat(ib_iom_stat_t *st);
