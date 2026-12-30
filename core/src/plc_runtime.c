@@ -1,6 +1,7 @@
 #include <plc_runtime.h>
 #include <plc_app_default.h>
 #include <plc_file.h>
+#include <plc_incident.h>
 #include <plc_config.h>
 #include <plc/pal/pal.h>
 #include <plc/plc_break.h>
@@ -94,6 +95,7 @@ static void start_schedule(void)
     const unsigned long long *period = get_app_sym("common_ticktime__");
     app_time = get_app_sym("plc_scan_time__");
     plc_scan_reset(&schedule, period ? *period : 0);
+    plc_incident_start(plc_curr_app);
 }
 
 static bool start_callback(plc_app_abi_t *app)
@@ -134,6 +136,7 @@ static bool plc_app_stop(void)
 {
     if (plc_state == PLC_STATE_STOPED)
         return true;
+    plc_incident_stop();
     plc_iom_stop();
     detach();
     bool ok = plc_curr_app->stop() == 0;
@@ -295,6 +298,7 @@ uint32_t plc_runtime_cycle(void)
         plc_curr_app->run();
         if (!plc_iom_set())
             set_plc_diag_flag(PLC_DIAG_ERR_HW_OTHER, true);
+        plc_incident_scan(time.tick);
         plc_scan_end(&schedule, pal_time_us());
         in_scan = false;
         if (stop_after_scan) {

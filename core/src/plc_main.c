@@ -14,6 +14,7 @@
 #include <plc_rtc.h>
 #include <plc/plc_network.h>
 #include <plc_runtime.h>
+#include <plc_incident.h>
 
 const char plc_start_msg[] = "This is PLCEdge! Everything is OK!";
 const char plc_app_err_msg[] = "PLC app is not valid!!!";
@@ -82,6 +83,8 @@ int main()
     else
         load_pb();
 
+    /* Optional storage is initialized before the first cycle, never on START. */
+    plc_incident_init();
     /* Sample the jumper and finish any cold start before accepting commands. */
     plc_runtime_cycle();
     dbg_init();
