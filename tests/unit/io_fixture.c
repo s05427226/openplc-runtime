@@ -1,7 +1,7 @@
 #include "io_fixture.h"
 #include <hw_dio.h>
 
-unsigned failures;
+unsigned failures, can_requests;
 int init_result, reads, writes, input_pin, output_pin, read_value, write_result;
 plc_app_abi_t app;
 plc_app_abi_t *PLC_APP = &app;
@@ -60,5 +60,6 @@ int gpio_write(int pin, int value, int io)
 /* Resolve both ends here, without pulling the device backend from the archive. */
 ib_can_if_t *ib_can_default_if(void)
 {
+    ++can_requests;
     return ib_can_loopback_if();
 }

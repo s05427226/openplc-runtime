@@ -230,7 +230,7 @@ static void test_can_tp_single_and_multi_frame(void)
         n = ib_can_tp_send(&io_can, large, sizeof(large));
         CHECK(n == (int)sizeof(large));
 
-        pal_thread_join(&rx_thread);
+        CHECK(pal_thread_join(&rx_thread) == PAL_OK);
 
         CHECK(arg.len == (int)sizeof(large));
         if (arg.len == (int)sizeof(large)) {

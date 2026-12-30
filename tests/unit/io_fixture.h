@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-extern unsigned failures;
+extern unsigned failures, can_requests;
 extern int init_result, reads, writes, input_pin, output_pin, read_value, write_result;
 extern plc_app_abi_t app;
 

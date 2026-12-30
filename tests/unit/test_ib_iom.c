@@ -184,6 +184,7 @@ int main(void)
         return 1;
     ib_slave_set_cmd_handler(slave_on_cmd, NULL);
     plc_iom_init();
+    EXPECT(can_requests == 1);
     EXPECT(ib_slave_start() == IB_OK);
 
     test_image_exchange();
@@ -196,6 +197,7 @@ int main(void)
     check_drain();
     EXPECT(ib_iom_shutdown());
     EXPECT(ib_slave_shutdown() == IB_OK);
+    EXPECT(can_requests == 2);
     EXPECT(peer->ctx != NULL);
     peer->close(peer);
 

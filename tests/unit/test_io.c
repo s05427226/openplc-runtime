@@ -139,5 +139,9 @@ int main(void)
     check_images();
     check_validation();
     check_faults();
+    ib_iom_stat_t stats;
+    ib_iom_stat(&stats);
+    EXPECT(!stats.enabled && !stats.in_flight && !stats.exchanges);
+    EXPECT(can_requests == 0);
     return failures ? 1 : 0;
 }

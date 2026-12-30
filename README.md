@@ -90,6 +90,47 @@ handlers or transport callbacks. A late callback can delay shutdown, and a
 callback that never returns can prevent it. These budgets are not hard
 real-time guarantees.
 
+## Platform and worker contracts
+
+Darwin defaults to the POSIX simulation with the sim board and in-process
+CAN. Linux retains its SocketCAN backend and board selection. Rebuild PAL
+consumers after the mutex alignment and interrupt API changes. Save the
+return value of `pal_irq_critical_enter()` in a local `pal_irq_state_t` and
+pass it to `pal_irq_critical_exit(saved)` in reverse order. This replaces
+the old unconditional interrupt macros and no-argument exit. Critical
+sections must stay short. Keep waits, callbacks and scans outside them.
+Bare-metal mutexes are for foreground use on one core.
+
+RT-Thread and bare-metal builds resolve linked applications through
+`platform/static/pal_dl_static.c`. Set CMake's `PLC_STATIC_APP_SOURCE` to
+the board registry source, or define `PLC_STATIC_APPS` when integrating
+that source in the board build. Supply the null-terminated
+`plc_static_apps` table declared in `<plc/pal/pal_static.h>`. A normal
+boot without a stored application ID looks up `userapp`. Each entry
+supplies a function returning the application ABI pointer. The period in
+nanoseconds and writable scan clock are optional pointers. Leave either
+NULL when absent. An empty registry leaves the runtime stopped. Static
+builds reject code downloads. The board must link the application itself.
+
+RT-Thread needs heap, mutex and semaphore support. For CMake, provide
+`RTTHREAD_ROOT` and the board configuration directory `RTTHREAD_BSP_DIR`.
+The STM32F2 reference PAL requires board startup and SysTick support and
+has no threads or sockets. It cannot run the background bus or debug server.
+
+A single owner controls the slave lifecycle. `ib_slave_init_device` opens
+one backend with the requested device and bitrate. The driver or board
+still determines the actual bus rate. `ib_slave_init(NULL, node)` uses
+the configured defaults. A non-null argument borrows an already open
+interface. Its caller must keep it alive until shutdown and close it
+afterwards. Register handlers after init. A thread creation failure
+releases the initialization. `ib_slave_stop` now returns a status and
+waits for callbacks while retaining the bus for restart. End external
+image access and call `ib_slave_shutdown` to also release the bus and
+owned interface. Retry a failed join before reuse. Never join from a
+worker callback. The hosted slave requests shutdown on SIGINT or SIGTERM.
+
+## Offline regression
+
 The offline tests use simulated I/O and in-process transports. On a supported
 native host, run them in a separate build directory.
 
@@ -98,6 +139,23 @@ cmake -S . -B build-tests -DPLC_BSP=sim -DPLC_RTE_TESTS=ON
 cmake --build build-tests
 (cd build-tests && ctest --output-on-failure)
 ```
+
+For an isolation check, configure a second, otherwise identical build
+with tests disabled. Use a single-configuration Make or Ninja generator,
+unstripped binaries, Python 3 and CTest 3.14 or newer.
+
+```sh
+cmake -S . -B build-off -DPLC_BSP=sim -DPLC_RTE_TESTS=OFF
+cmake --build build-off
+python3 tests/check_isolation.py build-off build-tests
+```
+
+The checker compares production compile commands, verifies generated
+headers, lists CTest programs and checks their symbols for device
+backends. It never executes a target binary. Use `--nm llvm-nm` for
+cross builds or `--pdbutil llvm-pdbutil` for Windows builds with PDBs.
+Run CTest only in a native test build. The RT-Thread tests use deterministic
+stubs and do not establish board timing or scheduler behavior.
 
 ## License
 

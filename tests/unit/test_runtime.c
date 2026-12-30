@@ -3,6 +3,7 @@
 #include <plc/pal/pal.h>
 #include <plc/plc_dbg.h>
 #include <plc/plc_diag.h>
+#include <plc/plc_network.h>
 #include <plc/ib/ib_iom.h>
 #include <plc/plc_break.h>
 #include <plc_app_default.h>
@@ -90,7 +91,13 @@ static void arm(enum phase where)
 }
 
 ib_can_if_t *ib_can_default_if(void) { return ib_can_loopback_if(); }
+/* Real listeners, socket operations and network configuration are forbidden
+ * here. The fake connection below carries the entire debug session. */
 int CreateTcpSvrSocket(char *addr, unsigned short port) { abort(); }
+int pal_sock_accept(int fd, pal_sockaddr_t *peer) { abort(); }
+int pal_sock_close(int fd) { abort(); }
+int pal_sock_set_nodelay(int fd) { abort(); }
+int set_network(const char *name, int32_t ip, int32_t mask, int32_t gw) { abort(); }
 int gpio_init(void) { return 0; }
 int gpio_read(int pin, int io) { barrier(GET); return 1; }
 int gpio_write(int pin, int value, int io)
