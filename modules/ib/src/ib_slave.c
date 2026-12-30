@@ -21,7 +21,7 @@ static pal_mutex_t     ib_slave_lock;
 static uint8_t         ib_slave_img_in[IB_SLAVE_INPUT_SZ];
 static uint8_t         ib_slave_img_out[IB_SLAVE_OUTPUT_SZ];
 
-static volatile bool   ib_slave_run;
+static bool            ib_slave_run;
 static pal_thread_t    ib_slave_thread;
 static bool            ib_slave_up;
 
@@ -118,13 +118,28 @@ static void ib_slave_heartbeat(void)
     (void)ib_bus_post(&ib_slave_bus, &pkt);
 }
 
+static void slave_set_running(bool running)
+{
+    pal_mutex_lock(&ib_slave_lock);
+    ib_slave_run = running;
+    pal_mutex_unlock(&ib_slave_lock);
+}
+
+static bool slave_running(void)
+{
+    pal_mutex_lock(&ib_slave_lock);
+    bool running = ib_slave_run;
+    pal_mutex_unlock(&ib_slave_lock);
+    return running;
+}
+
 static void *ib_slave_task(void *arg)
 {
     uint64_t next_hb = 0;
 
     (void)arg;
 
-    while (ib_slave_run) {
+    while (slave_running()) {
         (void)ib_bus_poll(&ib_slave_bus, 10);
 
         if (pal_time_ms() >= next_hb) {
@@ -178,10 +193,10 @@ int ib_slave_start(void)
         return IB_OK;
     }
 
-    ib_slave_run = true;
+    slave_set_running(true);
     if (pal_thread_create(&ib_slave_thread, ib_slave_task, NULL,
                           PAL_THREAD_STACK_DEFAULT, 0) != PAL_OK) {
-        ib_slave_run = false;
+        slave_set_running(false);
         return IB_EIO;
     }
     ib_slave_up = true;
@@ -193,7 +208,7 @@ void ib_slave_stop(void)
     if (!ib_slave_up) {
         return;
     }
-    ib_slave_run = false;
+    slave_set_running(false);
     pal_thread_join(&ib_slave_thread);
     ib_slave_up = false;
 }

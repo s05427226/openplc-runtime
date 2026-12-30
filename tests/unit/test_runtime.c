@@ -371,7 +371,7 @@ int main(void)
     quit = true;
     pal_mutex_unlock(&events);
     CHECK(wait_flag(&done));
-    pal_thread_join(&owner);
+    CHECK(pal_thread_join(&owner) == PAL_OK);
     remove(paths[3]);
     remove(filename);
     remove("lasttransferedPLC.md5");

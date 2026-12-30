@@ -10,10 +10,8 @@ extern "C" {
 /*
  * PAL threading.
  *
- * The runtime only needs very little: one detached helper thread (debug
- * server, LED blinker) and a thread name for diagnostics. RT-Thread maps
- * this to rt_thread_*, Windows to _beginthreadex/CreateThread and Linux to
- * pthreads.
+ * Helpers such as the debugger and LED service live for the process lifetime.
+ * Bus workers must be joinable so their resources can be released safely.
  */
 
 typedef void *(*pal_thread_fn_t)(void *arg);
@@ -33,7 +31,7 @@ int pal_thread_create(pal_thread_t *thread,
                       uint32_t stack_size,
                       uint8_t priority);
 
-/* Wait for the thread to finish (detached threads must not be joined). */
+/* Wait for the thread to finish and consume its handle on success. */
 int pal_thread_join(pal_thread_t *thread);
 
 /* Set the name of the calling thread (max 15 chars, best effort). */

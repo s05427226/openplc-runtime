@@ -7,7 +7,9 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
+#ifdef __linux__
 #include <sys/prctl.h>
+#endif
 
 typedef struct
 {
@@ -58,7 +60,6 @@ int pal_thread_create(pal_thread_t *thread,
     {
         pthread_attr_setstacksize(&attr, (size_t)stack_size);
     }
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 
     ret = pthread_create(&tid, &attr, _thread_trampoline, t);
     pthread_attr_destroy(&attr);
@@ -81,7 +82,10 @@ int pal_thread_join(pal_thread_t *thread)
         return PAL_FAIL;
     }
     tid = (pthread_t)(uintptr_t)thread->handle;
-    return (pthread_join(tid, NULL) == 0) ? PAL_OK : PAL_FAIL;
+    if (pthread_join(tid, NULL) != 0)
+        return PAL_FAIL;
+    thread->handle = NULL;
+    return PAL_OK;
 }
 
 void pal_thread_set_name(const char *name)
