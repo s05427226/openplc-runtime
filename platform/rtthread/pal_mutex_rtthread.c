@@ -13,7 +13,7 @@ int pal_mutex_init(pal_mutex_t *m)
     if (m == NULL) {
         return PAL_FAIL;
     }
-    mtx = rt_mutex_create("pal_m", RT_IPC_FLAG_PRIO_INHERIT);
+    mtx = rt_mutex_create("pal_m", RT_IPC_FLAG_PRIO);
     if (mtx == NULL) {
         return PAL_FAIL;
     }

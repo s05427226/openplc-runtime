@@ -9,34 +9,6 @@
  * runtime links unchanged.
  */
 
-#include <libopencm3/cm3/nvic.h>
-#include <libopencm3/cm3/systick.h>
-#include <libopencm3/stm32/rcc.h>
-#include <libopencm3/stm32/gpio.h>
-
-/*-------------------------------------------------------------------- irq */
-void pal_irq_disable(void)
-{
-    __asm volatile ("cpsid i" ::: "memory");
-}
-
-void pal_irq_enable(void)
-{
-    __asm volatile ("cpsie i" ::: "memory");
-}
-
-static uint32_t _primask;
-
-void pal_irq_critical_enter(void)
-{
-    __asm volatile ("mrs %0, primask\n cpsid i" : "=r"(_primask) :: "memory");
-}
-
-void pal_irq_critical_exit(void)
-{
-    __asm volatile ("msr primask, %0" :: "r"(_primask) : "memory");
-}
-
 /*------------------------------------------------------------------- time */
 /*
  * SysTick is configured for a 1 ms tick (see plc_tick_setup() in the BSP).
@@ -137,6 +109,13 @@ int pal_sock_open(int type)
 {
     (void)type;
     return PAL_SOCKET_INVALID;
+}
+
+int pal_sock_listen(int fd, int backlog)
+{
+    (void)fd;
+    (void)backlog;
+    return PAL_FAIL;
 }
 
 int pal_sock_close(int fd)

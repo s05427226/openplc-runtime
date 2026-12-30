@@ -7,24 +7,12 @@
 
 #include <rtthread.h>
 
-void pal_irq_disable(void)
+pal_irq_state_t pal_irq_critical_enter(void)
 {
-    rt_hw_interrupt_disable();
+    return (pal_irq_state_t)rt_hw_interrupt_disable();
 }
 
-void pal_irq_enable(void)
+void pal_irq_critical_exit(pal_irq_state_t saved)
 {
-    rt_hw_interrupt_enable();
-}
-
-static rt_base_t _level;
-
-void pal_irq_critical_enter(void)
-{
-    _level = rt_hw_interrupt_disable();
-}
-
-void pal_irq_critical_exit(void)
-{
-    rt_hw_interrupt_enable(_level);
+    rt_hw_interrupt_enable((rt_base_t)saved);
 }

@@ -74,9 +74,10 @@ int pal_thread_join(pal_thread_t *thread)
         return PAL_FAIL;
     }
     res = WaitForSingleObject((HANDLE)thread->handle, INFINITE);
-    CloseHandle((HANDLE)thread->handle);
+    if (res != WAIT_OBJECT_0 || !CloseHandle((HANDLE)thread->handle))
+        return PAL_FAIL;
     thread->handle = NULL;
-    return (res == WAIT_OBJECT_0) ? PAL_OK : PAL_FAIL;
+    return PAL_OK;
 }
 
 void pal_thread_set_name(const char *name)

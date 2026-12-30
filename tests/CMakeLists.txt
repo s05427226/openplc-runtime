@@ -62,3 +62,13 @@ TARGET_INCLUDE_DIRECTORIES(test_scan PRIVATE ${PROJECT_SOURCE_DIR}/tools/userapp
 TARGET_INCLUDE_DIRECTORIES(test_scan SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/lib/C)
 SET_TARGET_PROPERTIES(test_scan PROPERTIES C_EXTENSIONS ON)
 ADD_TEST(NAME scan COMMAND test_scan)
+
+# Exercise target code on the host with deterministic RT primitives.
+ADD_EXECUTABLE(test_rt unit/test_rt.c
+    ${PROJECT_SOURCE_DIR}/platform/rtthread/pal_irq_rtthread.c
+    ${PROJECT_SOURCE_DIR}/platform/rtthread/pal_time_rtthread.c
+    ${PROJECT_SOURCE_DIR}/platform/rtthread/pal_thread_rtthread.c
+    ${PROJECT_SOURCE_DIR}/platform/baremetal/stm32f2/pal_mutex_baremetal.c)
+TARGET_INCLUDE_DIRECTORIES(test_rt PRIVATE unit/rt_stub ${PROJECT_SOURCE_DIR}/platform/include)
+ADD_TEST(NAME rt COMMAND test_rt)
+SET_TESTS_PROPERTIES(rt PROPERTIES TIMEOUT 5)

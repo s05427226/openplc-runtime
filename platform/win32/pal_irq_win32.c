@@ -1,21 +1,12 @@
 #include <plc/pal/pal_irq.h>
 
-/*
- * win32 backend: user space process, nothing to disable.
- */
-
-void pal_irq_disable(void)
+/* Hosted PALs use mutexes for inter-thread synchronization. */
+pal_irq_state_t pal_irq_critical_enter(void)
 {
+    return 0;
 }
 
-void pal_irq_enable(void)
+void pal_irq_critical_exit(pal_irq_state_t saved)
 {
-}
-
-void pal_irq_critical_enter(void)
-{
-}
-
-void pal_irq_critical_exit(void)
-{
+    (void)saved;
 }

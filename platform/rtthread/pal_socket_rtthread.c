@@ -277,6 +277,13 @@ int pal_sock_open(int type)
     return PAL_SOCKET_INVALID;
 }
 
+int pal_sock_listen(int fd, int backlog)
+{
+    (void)fd;
+    (void)backlog;
+    return PAL_FAIL;
+}
+
 int pal_sock_close(int fd)
 {
     (void)fd;

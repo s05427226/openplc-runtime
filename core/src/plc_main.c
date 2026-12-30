@@ -39,7 +39,6 @@ void load_pb(void)
 
 int main()
 {
-    PLC_DISABLE_INTERRUPTS();
     setbuf(stdout, NULL);
 
     plc_app_default_init();

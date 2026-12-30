@@ -31,7 +31,8 @@ int pal_thread_create(pal_thread_t *thread,
                       uint32_t stack_size,
                       uint8_t priority);
 
-/* Wait for the thread to finish and consume its handle on success. */
+/* One owner, outside the worker, waits for the entry function to return.
+ * Success consumes the handle. A failed wait leaves it valid for retry. */
 int pal_thread_join(pal_thread_t *thread);
 
 /* Set the name of the calling thread (max 15 chars, best effort). */
