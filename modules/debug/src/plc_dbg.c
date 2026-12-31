@@ -42,9 +42,12 @@ static int g_fd = -1;
 static int g_client = -1;
 
 /*---------------------------------------------------------------------------*/
-/* This function is used to write data to socket. */
 /* No application-owned buffer may span a blocking socket operation. */
 static uint8_t *debug_copy;
+
+/* One connection, like plc_dbg_ctrl. Read ahead only within a SET_V body. */
+static uint8_t batch[1024];
+static int batch_pos, batch_end;
 
 static int dbg_srv_write(unsigned char *d, unsigned short n)
 {
@@ -54,10 +57,35 @@ static int dbg_srv_write(unsigned char *d, unsigned short n)
     return rc;
 }
 
+static int read_field(unsigned char *d, unsigned short n)
+{
+    if (batch_pos == batch_end) {
+        int state = plc_dbg_ctrl.state;
+        int left = plc_dbg_ctrl.data_len;
+        if ((state != GET_VAR_IDX && state != GET_FORCE_LEN && state != GET_FORCE_DATA)
+                || left <= n)
+            return TcpRecv(g_client, d, n, 0);
+
+        /* One blocking recv, never wait to fill the buffer. */
+        int limit = left > (int)sizeof batch ? (int)sizeof batch : left;
+        int count = TcpRecv(g_client, batch, limit, 0);
+        if (count <= 0)
+            return count;
+        batch_pos = 0;
+        batch_end = count;
+    }
+    int count = batch_end - batch_pos;
+    if (count > n)
+        count = n;
+    memcpy(d, batch + batch_pos, count);
+    batch_pos += count;
+    return count;
+}
+
 static int dbg_srv_read(unsigned char *d, unsigned short n)
 {
     plc_runtime_unlock();
-    int rc = TcpRecv(g_client, d, n, 0);
+    int rc = read_field(d, n);
     plc_runtime_lock();
     if (rc > 0)
         PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
@@ -74,16 +102,28 @@ static void copy_debug_data(void)
 {
     void *data = NULL;
     unsigned long size = 0;
-    plc_dbg_ctrl.data_len = 0;
-    if (plc_curr_app->dbg_data_get(&plc_dbg_ctrl.tr.get_val.tick, &size, &data))
-        return;
-    if (size <= INT_MAX - 4 && (!size || (data && (debug_copy = malloc(size))))) {
-        if (size)
-            memcpy(debug_copy, data, size);
-        plc_dbg_ctrl.data = debug_copy;
-        plc_dbg_ctrl.data_len = (int)size + 4;
+    uint8_t *frame = plc_dbg_ctrl.tr_buf.data;
+    int len = 0;
+    if (!plc_curr_app->dbg_data_get(&plc_dbg_ctrl.tr.get_val.tick, &size, &data)) {
+        if (size <= INT_MAX - 4 && (!size || data) &&
+            (size + 8 <= sizeof plc_dbg_ctrl.tr_buf.data || (debug_copy = malloc(size + 8)))) {
+            if (debug_copy)
+                frame = debug_copy;
+            len = (int)size + 4;
+            memcpy(frame + 4, &plc_dbg_ctrl.tr.get_val.tick, 4);
+            if (size)
+                memcpy(frame + 8, data, size);
+        }
+        plc_curr_app->dbg_data_free();
     }
-    plc_curr_app->dbg_data_free();
+    /* The ACK already went out. Send length, tick and snapshot together.
+     * Split before narrowing: even a valid length + 4 can exceed INT_MAX. */
+    memcpy(frame, &len, 4);
+    size_t total = (size_t)len + 4;
+    plc_dbg_ctrl.tmp = frame;
+    plc_dbg_ctrl.tmp_len = total > USHRT_MAX ? USHRT_MAX : (unsigned short)total;
+    plc_dbg_ctrl.data = frame + plc_dbg_ctrl.tmp_len;
+    plc_dbg_ctrl.data_len = (int)(total - plc_dbg_ctrl.tmp_len);
 }
 
 void dbg_init(void)
@@ -764,48 +804,8 @@ static void dbg_handler(void)
             PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
             copy_debug_data();
             plc_dbg_ctrl.state = PUT_DEBUG_LEN;
-
-            plc_dbg_ctrl.tmp_len = 4;
-            plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.data_len;
             break;
 
-        case PUT_DEBUG_LEN:
-            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
-
-            if (plc_dbg_ctrl.tmp_len) {
-                int write_res = dbg_srv_write(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
-                if (write_res <= 0)
-                    return;
-                plc_dbg_ctrl.tmp += write_res;
-                plc_dbg_ctrl.tmp_len -= (uint8_t) write_res;
-            } else {
-                if (0 < plc_dbg_ctrl.data_len) {
-                    //When length transfered transfer data
-                    plc_dbg_ctrl.state = PUT_DEBUG_TICK;
-                    plc_dbg_ctrl.tmp_len = 4;
-                    plc_dbg_ctrl.tmp = (uint8_t *) &plc_dbg_ctrl.tr.get_val.tick;
-                } else {
-                    plc_dbg_ctrl.state = GET_CMD;
-                }
-            }
-            break;
-
-        case PUT_DEBUG_TICK:
-            PLC_CLEAR_TIMER(plc_dbg_ctrl.timer);
-
-            if (plc_dbg_ctrl.tmp_len) {
-                int write_res = dbg_srv_write(plc_dbg_ctrl.tmp, plc_dbg_ctrl.tmp_len);
-                if (write_res <= 0)
-                    return;
-                plc_dbg_ctrl.tmp += write_res;
-                plc_dbg_ctrl.tmp_len -= (uint8_t) write_res;
-                plc_dbg_ctrl.data_len -= write_res;
-            } else {
-                //When length transfered transfer data
-                plc_dbg_ctrl.state = PUT_DATA;
-            }
-            break;
-        //==========================================================================================
         case GET_DATA_LEN:
             if (plc_dbg_ctrl.tmp_len) {
                 //Must read before timeout!
@@ -901,6 +901,7 @@ static void dbg_handler(void)
             }
             break;
         //==========================================================================================
+        case PUT_DEBUG_LEN:
         case PUT_ID_LEN:
             //==========================================================================================
         case PUT_LC_LEN:
@@ -911,7 +912,7 @@ static void dbg_handler(void)
                 if (write_res <= 0)
                     return;
                 plc_dbg_ctrl.tmp += write_res;
-                plc_dbg_ctrl.tmp_len -= (uint8_t) write_res;
+                plc_dbg_ctrl.tmp_len -= write_res;
             } else {
                 //When length transfered transfer data
                 plc_dbg_ctrl.state = PUT_DATA;
@@ -1058,6 +1059,7 @@ void dbg_session(int client)
 {
     g_client = client;
     plc_runtime_lock();
+    batch_pos = batch_end = 0;
     plc_dbg_ctrl.state = GET_CMD;
     file_status = DONWLOAD_NONE;
     dbg_handler();
