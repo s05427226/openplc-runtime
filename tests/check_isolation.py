@@ -45,6 +45,8 @@ def check_tests(build, nm, pdbutil):
     listing = subprocess.check_output(["ctest", "--show-only=json-v1"], cwd=build)
     tests = json.loads(listing)["tests"]
     loopback = {"ib", "ib_iom", "io", "ib_cycle", "runtime"}
+    if any(case["name"] == "incident" for case in tests):
+        loopback.add("incident")
     forbidden = {"ib_can_socketcan_if", "ib_can_rtthread_if", "gpio_export",
                  "pal_sock_open", "pal_rtc_init"}
     names = set()

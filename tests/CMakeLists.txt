@@ -58,6 +58,25 @@ IF(UNIX AND NOT CMAKE_CROSSCOMPILING)
     TARGET_LINK_LIBRARIES(bench_debug PRIVATE plc_mod_debug)
 ENDIF()
 
+IF(PLC_PLATFORM MATCHES "^(posix|linux|win32)$" AND PLC_HAVE_INCIDENT_ATOMICS)
+    # Replace only the clocks and final publication in the fixture. Exercise
+    # the real scan owner, config reader, ring, writer, PAL thread and files.
+    ADD_LIBRARY(incident_fixture OBJECT
+        ${PROJECT_SOURCE_DIR}/core/src/plc_runtime.c
+        ${PROJECT_SOURCE_DIR}/modules/storage/src/plc_incident.c
+        ${PROJECT_SOURCE_DIR}/modules/storage/src/incident_csv.c)
+    TARGET_INCLUDE_DIRECTORIES(incident_fixture PRIVATE
+        ${PROJECT_SOURCE_DIR}/core/include ${PROJECT_SOURCE_DIR}/modules/storage/include
+        ${PROJECT_SOURCE_DIR}/platform/include)
+    TARGET_COMPILE_DEFINITIONS(incident_fixture PRIVATE PLC_HAVE_INCIDENT=1
+        pal_time_us=incident_now pal_gettimeofday=incident_wall pal_rename=incident_rename)
+    ADD_EXECUTABLE(test_incident unit/test_incident.c $<TARGET_OBJECTS:incident_fixture>)
+    SET_TARGET_PROPERTIES(incident_fixture test_incident PROPERTIES C_STANDARD 11)
+    TARGET_LINK_LIBRARIES(test_incident PRIVATE plc_mod_debug plc_mod_io_registry)
+    ADD_TEST(NAME incident COMMAND test_incident ${PROJECT_SOURCE_DIR}/examples/incident)
+    SET_TESTS_PROPERTIES(incident PROPERTIES TIMEOUT 15)
+ENDIF()
+
 ADD_EXECUTABLE(test_ib_cycle unit/test_ib_cycle.c unit/io_fixture.c
     ${PROJECT_SOURCE_DIR}/modules/ib/src/ib_iom.c)
 TARGET_COMPILE_DEFINITIONS(test_ib_cycle PRIVATE IB_IOM_ENABLED=1

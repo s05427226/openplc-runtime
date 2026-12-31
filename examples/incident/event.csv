@@ -1,0 +1,16 @@
+version,event_id,trigger,edge,unix_us,offset_us,sample_index,scan_tick,point,type,value,quality,end_reason
+1,v1-01-1-51-50000,Trip,rising,1700000000030000,-20000,0,31,Trip,BOOL,0,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000030000,-20000,0,31,Speed,INT,-30,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000030000,-20000,0,31,Pressure,REAL,30.25,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000040000,-10000,1,41,Trip,BOOL,0,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000040000,-10000,1,41,Speed,INT,-20,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000040000,-10000,1,41,Pressure,REAL,40.25,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000050000,0,2,51,Trip,BOOL,1,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000050000,0,2,51,Speed,INT,-10,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000050000,0,2,51,Pressure,REAL,50.25,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000060000,10000,3,61,Trip,BOOL,1,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000060000,10000,3,61,Speed,INT,0,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000060000,10000,3,61,Pressure,REAL,60.25,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000070000,20000,4,71,Trip,BOOL,0,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000070000,20000,4,71,Speed,INT,10,unknown,window
+1,v1-01-1-51-50000,Trip,rising,1700000000070000,20000,4,71,Pressure,REAL,70.25,unknown,window

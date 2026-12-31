@@ -20,6 +20,8 @@ CMakeCache.txt
 *.user
 
 # Runtime artifacts written next to the binary
+incident.conf
+incidents/
 tmp.bin
 lasttransferedPLC.md5
 *.cfg
