@@ -1,6 +1,6 @@
 # Debug protocol regression and benchmark
 
-The runtime starts the Beremiz debug/download server from `core/src/plc_main.c`.
+The runtime starts the legacy debug/download server from `core/src/plc_main.c`.
 The default port is TCP 6666, overridable with `PLC_DBG_PORT`. An accepted
 connection uses TCP_NODELAY and runs `dbg_session` on the debug thread. The
 internal I/O bus has a separate path. These tests skip runtime startup and

@@ -52,7 +52,7 @@ void plc_backup_reset(void) //used to reset
 
 /*---------------------------------------------------------------------------*/
 /*
-This function gets called by Beremiz generated __publish_debug before softPLC
+This function gets called by generated __publish_debug code before softPLC
 starts to save retain variables.
 */
 void plc_backup_invalidate(void)
@@ -62,7 +62,7 @@ void plc_backup_invalidate(void)
 
 /*---------------------------------------------------------------------------*/
 /*
-This function gets called by Beremiz generated __publish_debug after softPLC
+This function gets called by generated __publish_debug code after softPLC
 has saved retain variables.
 */
 void plc_backup_validate(void)
@@ -72,7 +72,7 @@ void plc_backup_validate(void)
 
 /*---------------------------------------------------------------------------*/
 /*
-This function gets called by Beremiz generated __init_debug when softPLC
+This function gets called by generated __init_debug code when softPLC
 gets started.
 
 It must return 1 if there is a valid retain memory bank,
@@ -86,7 +86,7 @@ int plc_backup_check(void)
 
 /*---------------------------------------------------------------------------*/
 /*
-This function gets called by Beremiz generated __init_debug when softPLC
+This function gets called by generated __init_debug code when softPLC
 gets started.
 
 It must read backup/retain memory content and place it to "p" address.
@@ -101,7 +101,7 @@ void plc_backup_remind(unsigned int offset, unsigned int count, void *p)
 
 /*---------------------------------------------------------------------------*/
 /*
-This function gets called by Beremiz generated __publish_debug when softPLC
+This function gets called by generated __publish_debug code when softPLC
 saves retain variables.
 
 It must read softPLC data from "p" address and place it to backup/retain memory.

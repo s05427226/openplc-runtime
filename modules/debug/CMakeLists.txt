@@ -1,5 +1,5 @@
 #############################################################################
-# modules/debug - Beremiz debug / download protocol server
+# modules/debug - legacy debug / download protocol server
 #
 # Runs in its own thread (see PLC_ADD_MODULE) and speaks the protocol
 # declared in include/plc/plc_dbg.h. Device configuration is decoded with
