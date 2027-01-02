@@ -21,7 +21,7 @@ modules/    Functional modules: io, comm, diag, debug, storage, ib (internal bus
 bsp/        Board support packages (sim, nuc-243, common)
 platform/   Platform abstraction layer (win32, posix, linux, rtthread, baremetal)
 proto/      Protobuf configuration schema and generated sources (nanopb)
-lib/        IEC 61131-3 standard function blocks / functions and COPYING.LESSER
+lib/        IEC 61131-3 standard function blocks / functions and license texts
 3rdparty/   Third-party code (nanopb) and patches
 include/    Public headers (include/plc/*)
 cmake/      CMake helpers and toolchain files
@@ -238,12 +238,10 @@ stubs and do not establish board timing or scheduler behavior.
 
 ## License
 
-The openplc-runtime project's own code is reserved to the project owner; the
-final license has not yet been published (placeholder: [LICENSE](LICENSE)).
+The license for the project's own code is undecided. See [LICENSE](LICENSE).
 
-The library sources are distributed under the GNU Lesser General Public
-License v3 — see [lib/COPYING.LESSER](lib/COPYING.LESSER). Third-party
-components under `3rdparty/` (such as nanopb) keep their own licenses;
-please consult their source headers before redistribution. See
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list of
-third-party and derived components and their license texts/notices.
+Third-party and derived components under `lib/` and `3rdparty/` retain their
+respective licenses. See each component's source headers and
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for details. The full
+GNU GPL v3 text is in [lib/COPYING](lib/COPYING), and the full GNU LGPL v3
+text is in [lib/COPYING.LESSER](lib/COPYING.LESSER).

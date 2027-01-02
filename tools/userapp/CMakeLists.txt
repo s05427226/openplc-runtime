@@ -104,6 +104,11 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 set(_IEC2C_INCLUDE_ARGS "")
 if(_MATIEC_LIB_DIR)
   set(_IEC2C_INCLUDE_ARGS "-I${_MATIEC_LIB_DIR}")
+else()
+  message(WARNING
+    "MatiEC standard library (lib/standard_FB.txt) not found near ${IEC2C_EXE}. "
+    "Running iec2c without -I. Set -DMATIEC_PREFIX=<MatiEC prefix> "
+    "to the directory containing lib/standard_FB.txt.")
 endif()
 set(IEC_OUT "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/iec2c")
 file(REMOVE_RECURSE "${IEC_OUT}")
