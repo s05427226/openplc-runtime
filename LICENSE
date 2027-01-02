@@ -1,0 +1,15 @@
+# openplc-runtime License (Placeholder)
+
+The code in this repository that is owned by the openplc-runtime project owner
+is reserved to the project owner. No final license for that code has been
+published yet; this file is a placeholder and grants no additional rights to
+use, copy, modify, or distribute the project owner's code.
+
+The project owner will publish the final license for the project's own code.
+Until then, do not treat this placeholder as a grant of any license.
+
+This placeholder does not change the terms of any third-party or derived
+component. MatiEC-derived library sources, nanopb, and other third-party
+components remain under their respective licenses and notices. See
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for their locations and
+license texts or source-header notices.

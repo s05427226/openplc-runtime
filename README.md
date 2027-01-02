@@ -238,7 +238,12 @@ stubs and do not establish board timing or scheduler behavior.
 
 ## License
 
+The openplc-runtime project's own code is reserved to the project owner; the
+final license has not yet been published (placeholder: [LICENSE](LICENSE)).
+
 The library sources are distributed under the GNU Lesser General Public
 License v3 — see [lib/COPYING.LESSER](lib/COPYING.LESSER). Third-party
 components under `3rdparty/` (such as nanopb) keep their own licenses;
-please consult their source headers before redistribution.
+please consult their source headers before redistribution. See
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list of
+third-party and derived components and their license texts/notices.

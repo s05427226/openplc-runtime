@@ -1,5 +1,4 @@
 /*
- * copyright 2008 Edouard TISSERANT
  * copyright 2011 Mario de Sousa (msousa@fe.up.pt)
  *
  * Offered to the public under the terms of the GNU Lesser General Public

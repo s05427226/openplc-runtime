@@ -1,5 +1,4 @@
 (*
- * (c) 2011 Edouard Tisserant
  *
  * Fake semaphore support, for non preemptive implementation.
  *
