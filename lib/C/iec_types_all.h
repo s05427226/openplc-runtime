@@ -1,4 +1,5 @@
 /*
+ * Copyright (C) 2007-2011: Edouard TISSERANT and Laurent BESSARD
  *
  * See COPYING and COPYING.LESSER files for copyright details.
  *
