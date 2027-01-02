@@ -130,7 +130,7 @@ void dbg_init(void)
 {
     /* The debug server port defaults to DBG_PORT and can be overridden with
      * the PLC_DBG_PORT environment variable: the PLCEdge IDE permanently
-     * occupies 6666 with its classic Beremiz protocol, so the program
+     * occupies 6666 with the legacy debug/download protocol, so the program
      * debugger must be able to run its runtime instance on another port. */
     int port = DBG_PORT;
     const char *env = getenv("PLC_DBG_PORT");

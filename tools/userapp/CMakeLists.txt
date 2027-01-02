@@ -4,8 +4,13 @@
 #   cmake -G "MinGW Makefiles" -S tools/userapp -B build/userapp ^
 #         -DAPP_NAME=userapp ^
 #         -DST_FILE=<abs path to app.st> ^
+#         -DMATIEC_PREFIX=<path to MatiEC> ^
 #         -DC_SOURCES="file1.c;file2.c"        # optional hand-written C modules
 #   cmake --build build/userapp
+#
+# iec2c is located from MATIEC_PREFIX (option or environment), an explicit
+# -DIEC2C_EXE, or PATH. When MATIEC_PREFIX is not set, the standard library
+# directory is derived from the compiler location when possible.
 #
 # Re-run cmake (or "cmake --build build/userapp --target regen") after
 # editing the ST file / C sources: iec2c runs at configure time.
@@ -24,10 +29,12 @@
 cmake_minimum_required(VERSION 3.16)
 project(plc_userapp C)
 
-set(MATIEC_PREFIX "E:/auto/pyqt5-beremiz/matiec-30adcffcf8e6")
 set(PLCRTE_ROOT   "${CMAKE_CURRENT_LIST_DIR}/../..")
 
-set(IEC2C_EXE "${MATIEC_PREFIX}/build-cmake/iec2c.exe" CACHE FILEPATH "iec2c compiler")
+set(MATIEC_PREFIX "$ENV{MATIEC_PREFIX}" CACHE PATH
+    "MatiEC prefix containing lib/ (optional; can also be set in the environment)")
+set(IEC2C_EXE "$ENV{IEC2C_EXE}" CACHE FILEPATH
+    "iec2c compiler (optional; auto-discovered from MATIEC_PREFIX or PATH)")
 set(APP_NAME  "userapp" CACHE STRING "Output library name (without extension)")
 set(ST_FILE   ""        CACHE FILEPATH "ST source of the application")
 set(C_SOURCES ""        CACHE STRING "Optional hand-written C sources (debuggable, semicolon separated)")
@@ -39,10 +46,52 @@ get_filename_component(ST_FILE "${ST_FILE}" ABSOLUTE)
 if(NOT EXISTS "${ST_FILE}")
   message(FATAL_ERROR "ST file not found: ${ST_FILE}")
 endif()
+
+if(IEC2C_EXE STREQUAL "")
+  if(MATIEC_PREFIX)
+    find_program(_IEC2C_DISCOVERED NAMES iec2c iec2c.exe
+      HINTS "${MATIEC_PREFIX}/build-cmake" "${MATIEC_PREFIX}/build"
+            "${MATIEC_PREFIX}/bin" "${MATIEC_PREFIX}"
+      NO_DEFAULT_PATH)
+  endif()
+  if(NOT _IEC2C_DISCOVERED)
+    find_program(_IEC2C_DISCOVERED NAMES iec2c iec2c.exe)
+  endif()
+  if(_IEC2C_DISCOVERED)
+    set(IEC2C_EXE "${_IEC2C_DISCOVERED}" CACHE FILEPATH
+        "iec2c compiler (optional; auto-discovered from MATIEC_PREFIX or PATH)" FORCE)
+  endif()
+  unset(_IEC2C_DISCOVERED CACHE)
+endif()
+
+# Locate the MatiEC standard library passed as -I. An explicit MATIEC_PREFIX
+# is authoritative; otherwise derive it from the compiler location.
+set(_MATIEC_LIB_DIR "")
+if(MATIEC_PREFIX)
+  if(EXISTS "${MATIEC_PREFIX}/lib/standard_FB.txt")
+    get_filename_component(_MATIEC_LIB_DIR "${MATIEC_PREFIX}/lib" ABSOLUTE)
+  else()
+    message(FATAL_ERROR "MATIEC_PREFIX does not contain lib/standard_FB.txt: ${MATIEC_PREFIX}")
+  endif()
+elseif(IEC2C_EXE)
+  get_filename_component(_IEC2C_DIR "${IEC2C_EXE}" DIRECTORY)
+  foreach(_candidate IN ITEMS
+      "${_IEC2C_DIR}/../lib"
+      "${_IEC2C_DIR}/../../lib"
+      "${_IEC2C_DIR}/lib"
+      "${_IEC2C_DIR}/../share/matiec/lib")
+    get_filename_component(_candidate "${_candidate}" ABSOLUTE)
+    if(EXISTS "${_candidate}/standard_FB.txt")
+      set(_MATIEC_LIB_DIR "${_candidate}")
+      break()
+    endif()
+  endforeach()
+endif()
+
 if(NOT EXISTS "${IEC2C_EXE}")
-  message(FATAL_ERROR "iec2c not found: ${IEC2C_EXE}\nBuild it first:\n"
-    "  cmake -G \"MinGW Makefiles\" -S ${MATIEC_PREFIX} -B ${MATIEC_PREFIX}/build-cmake\n"
-    "  cmake --build ${MATIEC_PREFIX}/build-cmake")
+  message(FATAL_ERROR "iec2c not found. Set -DMATIEC_PREFIX=<MatiEC prefix>, "
+    "-DIEC2C_EXE=<path to iec2c>, export MATIEC_PREFIX or IEC2C_EXE, "
+    "or add iec2c to PATH.")
 endif()
 
 get_filename_component(GCC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
@@ -52,12 +101,21 @@ get_filename_component(GCC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
 # when the input changes, then enumerate only this translation's outputs.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              "${ST_FILE}" "${IEC2C_EXE}")
+set(_IEC2C_INCLUDE_ARGS "")
+if(_MATIEC_LIB_DIR)
+  set(_IEC2C_INCLUDE_ARGS "-I${_MATIEC_LIB_DIR}")
+else()
+  message(WARNING
+    "MatiEC standard library (lib/standard_FB.txt) not found near ${IEC2C_EXE}. "
+    "Running iec2c without -I. Set -DMATIEC_PREFIX=<MatiEC prefix> "
+    "to the directory containing lib/standard_FB.txt.")
+endif()
 set(IEC_OUT "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/iec2c")
 file(REMOVE_RECURSE "${IEC_OUT}")
 file(MAKE_DIRECTORY "${IEC_OUT}")
 execute_process(
   COMMAND "${IEC2C_EXE}" -f -p -d
-          "-I${MATIEC_PREFIX}/lib"
+          ${_IEC2C_INCLUDE_ARGS}
           "-T${IEC_OUT}"
           "${ST_FILE}"
   RESULT_VARIABLE IEC2C_RES

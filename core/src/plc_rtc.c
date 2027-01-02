@@ -90,7 +90,7 @@ void _plc_rtc_poll(void)
 
 /*---------------------------------------------------------------------------*/
 /*
-This function is called by Beremiz-generated code.
+This function is called by generated PLC application code.
 
 It works just like plc_rtc_dt_get but the output format is IEC_TIME.
 */

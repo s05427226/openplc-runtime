@@ -336,7 +336,7 @@ static void runPLC(void)
 }
 
 /* dbg_* ABI: variables are read/written by the debug server directly through
- * the location table (v_buf pointers), so the classic Beremiz trace buffer
+ * the location table (v_buf pointers), so the legacy trace buffer
  * machinery is not needed here. */
 
 static void resumeDebug(void)

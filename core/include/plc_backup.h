@@ -5,7 +5,7 @@
 void plc_backup_init(void);
 void plc_backup_reset(void);
 
-/*Bereiz related functions: these functions are used by Beremiz generated plc_debug.c file*/
+/* Backup hooks used by generated plc_debug.c application code */
 void plc_backup_invalidate(void);
 void plc_backup_validate(void);
 int plc_backup_check(void);
